@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+*.zip
+
+# 期末簡報：Gemini 原圖、Quarto 輸出（可重新產生）不放進 Git
+assets_src/
+docs/期末簡報.html
+docs/影片簡報.html
+
+# 原始截圖（整理後放在 docs/img/ai/）
+pic/

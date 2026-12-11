@@ -1,0 +1,41 @@
+<div id="deck-footer"></div>
+<script>
+// 頁尾左邊：目前章節（取最近一個章節頁的 data-chapter）；右邊頁碼由 reveal.js 的 slide-number 顯示。
+// 流程進度條：<div class="flow" data-step="1~6"> 轉成 6 段進度條。
+(function () {
+  const STEPS = ["物件頁", "訊息", "選時段", "看屋", "決定", "報告"];
+  document.querySelectorAll("div.flow[data-step]").forEach(function (box) {
+    const now = Number(box.dataset.step);
+    box.className = "flowbar";
+    box.setAttribute("aria-label", "遊戲流程：目前在第 " + now + " 步「" + STEPS[now - 1] + "」");
+    STEPS.forEach(function (name, i) {
+      const s = document.createElement("span");
+      s.textContent = (i + 1) + " " + name;
+      if (i + 1 < now) s.className = "done";
+      if (i + 1 === now) s.className = "now";
+      box.appendChild(s);
+    });
+  });
+
+  function setup() {
+    const slides = Array.from(document.querySelectorAll(".reveal .slides > section"));
+    let chapter = "";
+    slides.forEach(function (sec) {
+      if (sec.dataset.chapter) chapter = sec.dataset.chapter;
+      sec.dataset.footer = chapter;
+    });
+    const footer = document.getElementById("deck-footer");
+    function update() {
+      const cur = Reveal.getCurrentSlide();
+      const hide = cur.classList.contains("no-footer");
+      footer.textContent = hide ? "" : (cur.dataset.footer || "");
+      const num = document.querySelector(".reveal .slide-number");
+      if (num) num.style.visibility = hide ? "hidden" : "visible";
+    }
+    Reveal.on("slidechanged", update);
+    update();
+  }
+  if (window.Reveal && Reveal.isReady && Reveal.isReady()) setup();
+  else window.addEventListener("load", function () { Reveal.on ? (Reveal.isReady() ? setup() : Reveal.on("ready", setup)) : null; });
+})();
+</script>

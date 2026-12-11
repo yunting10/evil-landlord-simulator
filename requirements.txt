@@ -1,0 +1,5 @@
+# 執行遊戲需要（python -m pip install -r requirements.txt）
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+# 離線測試用（FastAPI TestClient 需要）
+httpx>=0.27,<1

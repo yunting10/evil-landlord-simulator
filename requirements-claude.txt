@@ -1,0 +1,4 @@
+# 選用：只有要使用 MODEL=claude:... 時才需要安裝
+# python -m pip install -r requirements-claude.txt
+-r requirements.txt
+anthropic>=2.16,<3

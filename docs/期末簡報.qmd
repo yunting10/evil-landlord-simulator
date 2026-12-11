@@ -1,0 +1,1845 @@
+---
+pagetitle: "惡房東模擬器｜期末簡報"
+lang: zh-Hant
+format:
+  revealjs:
+    theme: [default, slides.scss]
+    embed-resources: true
+    width: 1280
+    height: 720
+    margin: 0.06
+    slide-number: c/t
+    show-slide-number: all
+    transition: none
+    background-transition: none
+    controls: true
+    progress: false
+    hash: true
+    center: false
+    include-after-body: slides-footer.html
+execute:
+  echo: false
+  warning: false
+jupyter: python3
+---
+
+
+## {.cover-b .no-footer background-image="img/illustrations/cover.webp" background-size="cover" background-position="center"}
+
+```{python}
+#| output: false
+# 簡報裡的數字都從專案檔案讀取，不手打。
+import glob, json, math, os, sys, unittest
+ROOT = os.path.abspath("..")
+sys.path.insert(0, ROOT)
+import scenario as S
+import engine as E
+import scoring as SC
+import viewing as V
+
+n_personas = len(S.PERSONAS)
+n_buildings = len(S.BUILDINGS)
+n_risks = len(S.RISK_VARIANTS)
+n_variants = sum(len(v) for v in S.RISK_VARIANTS.values())
+n_ok_variants = sum(v["kind"] == "ok" for vs in S.RISK_VARIANTS.values() for v in vs)
+
+def _combos_one_building(b):
+    # 每類風險可抽的版本（排除與建物矛盾的），計算「至少 MIN_RISKY 類有問題」的組合數
+    poly = [1]  # poly[k] = 恰好 k 類有問題的組合數
+    for key, vs in S.RISK_VARIANTS.items():
+        idx = S.allowed_variants(b, key)
+        r = sum(vs[i]["kind"] == "risk" for i in idx)
+        o = len(idx) - r
+        new = [0] * (len(poly) + 1)
+        for k, c in enumerate(poly):
+            new[k] += c * o
+            new[k + 1] += c * r
+        poly = new
+    return sum(poly[S.MIN_RISKY:])
+
+n_combos = n_personas * len(S.PRICE_TIERS) * sum(_combos_one_building(b) for b in S.BUILDINGS)
+
+with open(os.path.join(ROOT, "knowledge", "rent_ncku.json"), encoding="utf-8") as f:
+    RENT = json.load(f)
+_moi = RENT["sources"]["moi_district_2026_03"]
+rent_room = _moi["by_type"]["分租套(雅)房"]          # 東區分租套(雅)房
+rent_published = _moi["published"]
+rent_valid_at = _moi["contracts_valid_at"]
+
+n_wiki = len([p for p in glob.glob(os.path.join(ROOT, "knowledge", "wiki", "**", "*.md"), recursive=True)
+              if os.path.basename(p) != "index.md"])
+
+n_tests = unittest.defaultTestLoader.discover(os.path.join(ROOT, "tests"), top_level_dir=ROOT).countTestCases()
+
+def money(n):
+    return f"{n:,}"
+
+min_action = min(a["minutes"] for a in V.ACTIONS.values())
+max_action = max(a["minutes"] for a in V.ACTIONS.values())
+import collections, re
+# 第 7 章走查與實測使用的模型（2026-12-10，當時 .env 的 MODEL）；v4 不放 .env，所以寫成固定值
+model_spec = "groq:openai/gpt-oss-120b"
+wiki_dirs = collections.Counter(os.path.basename(os.path.dirname(p)) for p in
+                                glob.glob(os.path.join(ROOT, "knowledge", "wiki", "*", "*.md")))
+lvr_room = RENT["sources"]["lvr_rentals"]["by_type"]["雅房"]
+# 開發期間（v3 資料夾）的 commit 數，2026-12-11 整理成 v4 時為 52（最後一個 commit 58d6eb5）
+n_commits = 52
+import llm_landlord as LL, llm_senior as LS
+from providers import groq as PG
+import time as _time
+_suite = unittest.defaultTestLoader.discover(os.path.join(ROOT, "tests"), top_level_dir=ROOT)
+_t0 = _time.time()
+_result = unittest.TextTestRunner(stream=open(os.devnull, "w"), verbosity=0).run(_suite)
+test_seconds = _time.time() - _t0
+tests_ok = _result.wasSuccessful()
+def _count_by_file(suite, out):
+    for t in suite:
+        if isinstance(t, unittest.TestSuite):
+            _count_by_file(t, out)
+        else:
+            out[t.id().split(".")[1]] += 1
+    return out
+tests_by_file = _count_by_file(unittest.defaultTestLoader.discover(os.path.join(ROOT, "tests"), top_level_dir=ROOT),
+                               collections.Counter())
+TEST_GROUPS = [
+    ("遊戲邏輯與情境", ["test_engine", "test_scenario", "test_eight_risks", "test_property_details", "test_family_flat", "test_decline"]),
+    ("現場看屋與場景", ["test_viewing", "test_scene", "test_scene_art", "test_sounds", "test_more_actions", "test_bath_vent"]),
+    ("評分、報告、行情", ["test_scoring", "test_report", "test_score_scope", "test_market", "test_rent_data"]),
+    ("模型層（假連線、假 SDK）", ["test_providers", "test_claude_provider", "test_llm_landlord"]),
+    ("學長姐與 LLM Wiki", ["test_senior", "test_senior_quick", "test_knowledge"]),
+    ("網頁、示範模式、防外洩", ["test_web", "test_demo", "test_cover", "test_display"]),
+]
+grades_text = "、".join(f"{label}（{t} 分以上）" if t else f"{label}（未滿 {SC.GRADES[-2][0]} 分）"
+                       for t, label in SC.GRADES)
+```
+
+::: {.cover-b-card}
+[吉屋出租]{.redslip}
+
+::: {}
+[惡房東模擬器]{style="display:block;color:var(--red-ink);font-size:1.7em;font-weight:900;line-height:1.2;margin-bottom:.2em"}
+
+[第一次在成大附近租房？先來模擬一次]{style="display:block;font-size:.9em;margin-bottom:.4em"}
+
+[成大統資所｜蕭云婷｜R26144089]{.author style="display:block"}
+
+::: {.cover-links}
+**Demo 影片（3 分鐘）**：<https://youtu.be/nCigyhGEF_8>
+
+**程式碼**：<https://github.com/yunting10/evil-landlord-simulator>
+:::
+:::
+:::
+
+<!-- ============================== 第一篇：動機與問題（第 1～5 章） ============================== -->
+
+## {.paper data-chapter="1｜動機" background-color="#FBF3E4"}
+
+::: {.chapter-page}
+[吉屋出租]{.redslip .big}
+
+::: {}
+[第一篇]{.no style="font-size:2.6em"}
+
+[動機與問題]{style="display:block;font-size:2.2em;font-weight:900;color:var(--red-ink);margin:.15em 0 .3em"}
+
+[大二搬出宿舍，看了一輪房子，住進去才發現該問的沒問、該看的沒看。]{.lead style="display:block"}
+
+[1 動機　2 從經驗到設計　3 問題與目標使用者　4 既有方案比較　5 定位]{.muted style="display:block;font-size:.75em;margin-top:1.2em"}
+:::
+:::
+
+## 大二，我搬出了宿舍 {.paper background-color="#FBF3E4"}
+
+::: {style="font-size:1.05em;max-width:980px;margin-top:30px"}
+大一住宿舍，大二跟很多同學一樣，決定搬出去住。
+
+租屋社團、591、直接跟管理員約現場看，雅房、套房、家庭式，前前後後看了好幾間，也算有一些看屋經驗。
+:::
+
+::: {.punch style="margin-top:40px;max-width:980px"}
+但住進去之後才發現：該問的沒問，該看的沒看
+:::
+
+## 看屋篇：還沒簽約，就已經很精彩 {.paper background-color="#FBF3E4"}
+
+::: {.note-landlord style="font-size:1.05em;margin-bottom:22px"}
+「這間很熱門喔，今天不訂就沒了」　<span style="color:var(--ink-2);font-weight:400">（每間都很熱門）</span>
+:::
+
+::: {.issue-grid .c3}
+::: {.issue}
+[房東與房仲]{.tag}
+
+- 約好看房，房東沒來
+- 房仲對自己管理的房子一問三不知
+- 房東很愛聊天：看完房，我記住了她兒子的近況和她年輕時做過的工作，房子本身卻沒問到幾句
+:::
+
+::: {.issue}
+[刊登沒說的事]{.tag}
+
+- 到了現場才知道是頂樓加蓋，或是國宅出租，刊登時完全沒提
+- 「不能申請租屋補助喔」
+:::
+
+::: {.issue}
+[安全與設施]{.tag}
+
+- 巷子窄到懷疑消防車進不來
+- 屋內沒看到滅火器或逃生路線
+- 沒有停車位，也沒有飲水機
+:::
+:::
+
+::: {.stk-row}
+![](img/stickers/rooftop.webp){.stk fig-alt=""}![](img/stickers/fire.webp){.stk fig-alt=""}![](img/stickers/scooter.webp){.stk fig-alt=""}
+:::
+
+## 入住篇（一）：住一樓，蟑螂出現的頻率比室友還高 {.paper background-color="#FBF3E4"}
+
+::: {.illus-quote style="justify-content:center"}
+::: {.pic style="flex:0 0 80%"}
+![](img/illustrations/cockroach.webp){.illus fig-alt="夜晚的一樓房間。學生站在椅子上，一手高舉藍色拖鞋、一臉驚慌冒汗，地上有兩隻卡通蟑螂在爬。窗外是街燈和拉下鐵捲門的店面。"}
+:::
+:::
+
+## 入住篇（二）：水泥牆也擋不住隔壁的歌聲 {.paper background-color="#FBF3E4"}
+
+::: {.illus-quote}
+::: {.pic}
+::: {.illus-wrap}
+![](img/illustrations/neighbor_singing.webp){.illus fig-alt="夜晚兩個相鄰房間的剖面圖。左邊房間的鄰居穿橘色帽T，閉著眼抱著吉他對麥克風大聲唱歌，音符歪七扭八，聲波穿過牆壁。右邊房間的學生躺在床上，用枕頭壓著頭、表情痛苦，牆上時鐘指著三點。"}
+
+[啊～～嗚？！<small>（破音）</small>]{.sfx style="left:15%;top:3%"}
+
+[第 7 首了……頭好痛]{.bubble style="left:53%;top:44%;font-size:.7em;--tail-x:18%"}
+
+[凌晨三點]{.caption-tag style="left:72.5%;top:38%"}
+:::
+:::
+
+::: {.quote}
+[鄰居]{.tag}
+
+看房時確認過是水泥牆
+
+住進去才知道，水泥牆擋不住隔壁的歌聲，而且唱得不太好聽，一直破音還一直唱，聽到我頭好痛
+:::
+:::
+
+## 入住篇（三）：屋況、費用、修繕、周邊，每一間都有自己的「特色」 {.paper background-color="#FBF3E4"}
+
+::: {.issue-grid .c3 .roomy}
+::: {.issue}
+::: {.stk-in}
+![](img/stickers/window-leak.webp){.stk fig-alt=""}
+:::
+
+[屋況]{.tag}
+
+牆面只是重新粉刷過，壁癌過一陣子又浮出來
+:::
+
+::: {.issue}
+::: {.stk-in}
+![](img/stickers/bathroom.webp){.stk fig-alt=""}
+:::
+
+[衛浴]{.tag}
+
+浴室沒有對外窗、抽風也不夠，潮濕到房間的壁紙都脫落，還飄出霉味和異味
+:::
+
+::: {.issue}
+::: {.stk-in}
+![](img/stickers/meter.webp){.stk fig-alt=""}
+:::
+
+[電費]{.tag}
+
+電費一度收得很貴
+:::
+
+::: {.issue}
+::: {.stk-in}
+![](img/stickers/toolbox.webp){.stk fig-alt=""}
+:::
+
+[修繕]{.tag}
+
+東西壞了請房東修，換來一句「請水電工很貴耶」，口氣像是我弄壞的
+:::
+
+::: {.issue .wide}
+::: {.stk-in}
+![](img/stickers/railway.webp){.stk fig-alt=""}![](img/stickers/breakfast.webp){.stk fig-alt=""}![](img/stickers/cockroach.webp){.stk fig-alt=""}
+:::
+
+[周邊環境]{.tag}
+
+也看過平交道旁、洗衣店旁的房子，都很吵；早餐店樓上的房子，蟑螂很多
+:::
+:::
+
+## 問題不在房東都很壞，而是第一次租屋不知道該問什麼 {.paper background-color="#FBF3E4"}
+
+::: {style="font-size:1em;max-width:1000px;margin-top:20px"}
+當然，也有好房東。我也住過鄰居都是友善長輩的老公寓，大家會互相照應；也住過只租給學生、管理單純的分租套房。
+
+所以問題不在「房東都很壞」，而是**第一次租屋的人不知道該問什麼、該看哪裡**。
+:::
+
+::: {.issue-grid style="grid-template-columns:1fr 1fr;margin-top:30px;max-width:1000px;font-size:1.1em"}
+::: {.issue}
+[「惡房東模擬器」這個名字]{.tag}
+
+一半是幽默，一半是真的遇過。
+:::
+
+::: {.issue}
+[我想做的事]{.tag}
+
+讓第一次租屋的學生在簽約之前，先在模擬裡「被坑一次」。
+:::
+:::
+
+## 看屋時遇過的事，都變成遊戲裡的房東話術和日常資料 {data-chapter="2｜從經驗到設計"}
+
+| 我遇過的事 | 遊戲裡的設計 | 玩家怎麼發現 |
+|---|---|---|
+| 一直催訂金 | 推銷型房東常說「很搶手」、要你今天就付訂金；合約有一版是「先付訂金再看合約」 | 問訂金、什麼時候付錢；看合約 |
+| 到現場才知道是頂樓加蓋 | 頂樓加蓋雅房：房東會承認沒有使用執照、算違建，不能說「合法」 | 問房子合不合法 |
+| 不能申請租屋補助 | 推銷型房東說申請就要加房租；頂樓加蓋不能報 | 問租補、能不能設籍 |
+| 沒有消防設備、逃生路線 | 每種建物的消防設備不同 | 問房東，或在公共區看消防設備 |
+| 沒有停車位、沒有飲水機 | 每種建物的停車、飲水機不同 | 問房東，或到樓下看停車格 |
+
+::: {.src}
+依據：`scenario.py`（房東個性、建物、風險版本）、`property_details.py`（日常資料）、`viewing.py`（看屋動作與線索）、`llm_landlord.py`（LLM 房東提示）
+:::
+
+## 住進去才知道的事，變成八類風險和看屋時找得到的線索 {data-chapter="2｜從經驗到設計"}
+
+| 我遇過的事 | 遊戲裡的設計 | 玩家怎麼發現 |
+|---|---|---|
+| 壁癌只是重新粉刷 | 漏水：壁癌重新油漆蓋過去 | 牆角油漆特別新、踢腳板有白色粉末 |
+| 浴室沒窗、潮濕發霉 | 浴室有沒有窗戶、抽風機依建物不同；樓上管線漏水 | 開抽風機聞味道、看霉點 |
+| 早餐店樓上有蟑螂 | 周邊環境：隔壁是早餐店 | 排水孔、樓梯間的蟑螂；早上聽得到煎台聲 |
+| 平交道很吵 | 周邊環境：離平交道 50 公尺 | 安靜聽一分鐘、開窗、到巷口 |
+| 水泥牆還是很吵，隔壁唱歌 | 鄰居獨立一類，和隔音分開 | 傍晚以後聽得到唱歌；走廊有吉他袋 |
+| 修繕時被責怪 | 修理費誰出沒講清楚；合約寫設備壞了一律房客修 | 試開冷氣看年份；看合約 |
+| 電費收很貴 | 每度 6 元說不出怎麼算；另收公共電費 | 看電表；請房東拿台電帳單 |
+| 友善的長輩鄰居 | 其實沒問題：同棟多是住很久的長輩 | 走廊信箱的紙條 |
+
+::: {.src}
+動機中其他經驗（爽約、不熟物件的房仲、愛聊天的房東、洗衣店旁很吵）未納入這一版遊戲
+:::
+
+## 目標使用者缺的不是資訊，而是「知道該問什麼、該看哪裡」的經驗 {data-chapter="3｜問題與目標使用者"}
+
+::: {.cards .c2}
+::: {.card}
+[目標使用者]{.card-title}
+
+- 第一次在成大附近租屋的大學生
+- 剛搬出宿舍，要找雅房、套房或和同學合租整層
+- 會上網找物件，但沒有看屋、簽約的經驗
+:::
+
+::: {.card}
+[遇到的問題]{.card-title}
+
+- 不知道該問房東什麼
+- 到了現場不知道該看哪裡
+- 分不出房東是在推銷，還是在講實話
+- 有些問題要住進去才發現，例如晚上的噪音、下雨才漏水
+:::
+:::
+
+::: {.card .green style="margin-top:18px"}
+[這個專案要練習的五件事]{.card-title}
+
+[主動提問]{.step} → [現場確認]{.step} → [辨識風險]{.step} → [做出決定]{.step} → [回饋學習]{.step}
+:::
+
+## 現有管道提供「資訊」，這個專案提供「練習」 {data-chapter="4｜既有方案比較"}
+
+| 管道 | 提供什麼 | 做不到的事 |
+|---|---|---|
+| 591、租屋社團 | 物件照片、租金、設備清單 | 刊登內容由房東或房仲提供，缺點通常不會寫出來 |
+| 內政部租屋相關網站 | 法規、契約範本、租金補貼、租金統計 | 是規定和資料，不會告訴你看屋時要注意哪裡 |
+| 直接問 ChatGPT 等 AI | 隨時可以問，回答很快 | 要先知道該問什麼；法規可能講錯；沒有現場可以看 |
+| **惡房東模擬器** | **模擬一次看屋：房東會含糊帶過，要自己問、自己去現場確認，最後看報告** | 情境是模擬的，不能取代實際看屋 |
+
+::: {.card .green style="margin-top:18px"}
+看屋前可以先在模擬裡練習：問過、看過、被房東話術唬過一次，到了真的看屋時，比較知道要問什麼、看哪裡
+:::
+
+<!-- ============================== 內容頁（物件卡風） ============================== -->
+
+## 情境是模擬的、資料是真實的：評分需要一個已知的真相 {data-chapter="5｜定位"}
+
+::: {.cards .c2}
+::: {.card}
+[模擬的部分：房子、房東、隱藏的問題]{.card-title}
+
+- 房東個性 **`{python} n_personas`** 種、建物 **`{python} n_buildings`** 種、月租價位 **`{python} len(S.PRICE_TIERS)`** 種
+- 八類風險共 **`{python} n_variants`** 個版本，其中 **`{python} n_ok_variants`** 個是「其實沒問題」
+- 每局至少 `{python} S.MIN_RISKY` 類真的有問題，總共 **`{python} money(n_combos)`** 種組合
+- 每一局的真相在開局就固定，房東的說法可以變，事實不會變
+:::
+
+::: {.card}
+[真實的部分：行情與法規]{.card-title}
+
+- 租金行情：內政部「臺南市東區分租套(雅)房」月租中位數 **`{python} money(rent_room["p50"])`** 元（`{python} money(rent_room["n"])` 筆，租約有效日 `{python} rent_valid_at`）
+- 法規：本機 LLM Wiki 共 **`{python} n_wiki`** 頁，整理自政府公布的法規與契約範本
+- 問題類型：取材自自身租屋經驗
+:::
+:::
+
+::: {.card .green style="margin-top:18px"}
+**為什麼不用真實物件？** 要判斷「你有沒有發現問題」，系統必須先知道問題是什麼。真實物件的真相沒人知道，也不能拿真實房東當反面教材，所以房子是模擬的，用來比較的數字是真實的。
+:::
+
+::: {.src}
+資料來源：內政部地政司「臺南市東區租金統計資訊」（`{python} rent_published` 發布）；數字由 `knowledge/rent_ncku.json`、`scenario.py` 計算。
+:::
+
+<!-- ============================== 第二篇：遊戲（第 6～9 章） ============================== -->
+
+## {.paper data-chapter="6｜遊戲流程總覽" background-color="#FBF3E4"}
+
+::: {.chapter-page}
+[吉屋出租]{.redslip .big}
+
+::: {}
+[第二篇]{.no style="font-size:2.6em"}
+
+[遊戲]{style="display:block;font-size:2.2em;font-weight:900;color:var(--red-ink);margin:.15em 0 .3em"}
+
+[問房東、選時段、到現場看、做決定，最後看報告]{.lead style="display:block"}
+
+[6 遊戲流程總覽　7 完整走查一局　8 八類風險設計　9 評分與報告]{.muted style="display:block;font-size:.75em;margin-top:1.2em"}
+
+::: {.stk-row .left}
+![](img/stickers/apartment.webp){.stk fig-alt=""}![](img/stickers/tower.webp){.stk fig-alt=""}![](img/stickers/townhouse.webp){.stk fig-alt=""}![](img/stickers/rooftop.webp){.stk fig-alt=""}
+:::
+
+[遊戲裡的四種建物：公寓、電梯大樓、透天厝、頂樓加蓋]{.muted style="display:block;font-size:.6em"}
+:::
+:::
+
+## 一局分成五步：先問、再看、做決定，最後看報告 {data-chapter="6｜遊戲流程總覽"}
+
+::: {.flow5}
+::: {.fstep}
+[1]{.fnum}[物件頁]{.ftitle}
+
+::: {.fthumb .t-listing}
+[]{.mini-photo}
+
+[`{python} S.BUILDINGS[S.DEMO["building"]]["name"]`]{.mini-line}
+
+[每度電怎麼算？]{.mini-bubble .me}
+:::
+
+[看物件卡，傳訊息問房東；也可以不問直接去看]{.fdesc}
+
+[不花費看屋時間]{.fbadge}
+:::
+
+::: {.fstep}
+[2]{.fnum}[選看屋時段]{.ftitle}
+
+::: {.fthumb .t-slots}
+[`{python} V.slot_label(S.DEMO["slots"][0])`]{.mini-chip}
+
+[`{python} V.slot_label(S.DEMO["slots"][1])`]{.mini-chip}
+
+[`{python} V.slot_label(S.DEMO["slots"][2])`]{.mini-chip}
+:::
+
+[時段和天氣，決定現場看得到哪些線索]{.fdesc}
+
+[三選一]{.fbadge}
+:::
+
+::: {.fstep}
+[3]{.fnum}[現場看屋]{.ftitle}
+
+::: {.fthumb .t-scene}
+![](../static/scenes/a/room_old_apartment.svg){fig-alt="遊戲裡老公寓雅房的看屋場景圖"}
+
+[`{python} V.TOTAL_MINUTES`:00]{.mini-timer}
+:::
+
+[點場景裡的東西觀察、跟房東講話；能做的事比時間多，要取捨]{.fdesc}
+
+[`{python} V.TOTAL_MINUTES` 分鐘]{.fbadge .warn}
+:::
+
+::: {.fstep}
+[4]{.fnum}[做決定]{.ftitle}
+
+::: {.fthumb .t-decide}
+[看完了！要租這間嗎？]{.mini-line}
+
+[我要租]{.mini-btn .primary}
+
+[婉拒，看下一間]{.mini-btn}
+:::
+
+[可以先寫下理由；婉拒就換下一間繼續看]{.fdesc}
+
+[租／婉拒]{.fbadge}
+:::
+
+::: {.fstep}
+[5]{.fnum}[報告頁]{.ftitle}
+
+::: {.fthumb .t-report}
+[分數・等第]{.mini-score}
+
+[問到 ✓　追問 ✗　實際確認 ✓]{.mini-line}
+
+[這次的真相、相關規定、租金行情]{.mini-line .muted}
+:::
+
+[問到、漏問、確認到的事，以及這一輪看過的每一間]{.fdesc}
+
+[每一間]{.fbadge}
+:::
+:::
+
+::: {.floop}
+[婉拒，看下一間：回到 ① 看另一個物件，報告會列出這一輪看過的每一間]{}
+:::
+
+::: {.flane}
+[學長姐私訊]{.lane-tag}[第 ①～④ 步都可以主動傳訊息問學長姐，也可以分享物件卡；學長姐只在你傳訊息時回覆，而且拿不到房屋的真相]{}
+:::
+
+
+## 用示範模式完整玩一局：情境固定，房東和學長姐用 Groq 回覆 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/0-cover.webp){fig-alt="遊戲封面：房子和放大鏡插圖，標題「第一次在成大附近租房？先來模擬一次」，下方有「開始」按鈕"}
+:::
+
+::: {.wnotes}
+- 情境固定：`{python} S.BUILDINGS[S.DEMO["building"]]["name"]`、`{python} S.PERSONAS[S.DEMO["persona"]]["name"]`，八類風險版本和三個看屋時段也固定
+- 房東和學長姐的回覆由 Groq（`{python} model_spec.split(":", 1)[-1]`）生成，每次措辭不同；本章引用的是 2026-12-10 這一局的實際畫面
+- 這一局的路線：問房東 → 分享物件給學長姐 → 選下雨的時段 → 現場看 9 個地方、追問房東 → 婉拒 → 看報告
+
+[網址加 `?demo=1` 就是這個固定情境]{.big-note}
+:::
+:::
+
+## 先問房東：第一句就在催 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/a-chat.webp){fig-alt="房東對話：房東說很搶手、今天要不要先決定；租客問電費和租屋補助，房東回答有分電表，以及申請補助房租要加 500 元"}
+
+[①]{.pin style="left:78.1%;top:27.6%"}
+
+[②]{.pin style="left:62.8%;top:58.4%"}
+
+[③]{.pin style="left:69.1%;top:85.9%"}
+:::
+
+::: {.wnotes}
+1. 開場就說「很搶手」「今天要不要先決定」：推銷型房東的話術
+2. 電費：有分電表，帳單拍照對照；這間電費其實沒問題，但只聽說法，報告不會算「實際確認」
+3. 租屋補助：申請就要加 500 元房租，理由是要多報稅；這題是這間房子固定的回答，不在八類評分裡
+
+[傳訊息不花費看屋時間，也可以不問直接約看屋]{.big-note}
+:::
+:::
+
+## 有疑慮就私訊學長姐：分享物件卡，先聽優點再聽建議 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/b-senior.webp){fig-alt="學長姐私訊：租客分享物件卡並問覺得怎麼樣，學長姐回覆離成大走路 10 分鐘、家具齊全，建議問隔音、看屋時留意天花板和牆角的水漬"}
+
+[①]{.pin style="left:24.4%;top:19.2%"}
+
+[②]{.pin style="left:78.8%;top:64.5%"}
+:::
+
+::: {.wnotes}
+1. 按物件卡的「分享給學長姐」：小卡只有公開資訊（租金、坪數、樓層、另計費用、標籤），不含任何真相
+2. 學長姐先講看得出來的優點（離成大近、家具齊全），再舉例可以問房東什麼（隔音、樓上腳步聲）、看屋時注意什麼（天花板和牆角的水漬）
+
+- 學長姐拿不到房屋的真相：水漬是老公寓常見的檢查點，不是因為知道這間會漏水
+- 房東看不到私訊，問學長姐也不花費看屋時間
+:::
+:::
+
+## 選時段：時段和天氣決定現場看得到什麼 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/c-slots.webp){fig-alt="房東提供三個看屋時段：週三晚上 7:00（晴）、週六早上 9:00（晴）、週四下午 3:00（預報有雨）"}
+
+[①]{.pin style="left:78.1%;top:21.2%"}
+
+[②]{.pin style="left:96.5%;top:82.9%"}
+:::
+
+::: {.wnotes}
+1. 房東給三個時段；示範情境的三個時段各藏一個只有那時候才碰得到的問題：
+   - 週三晚上：聽得到隔壁唱歌
+   - 週六早上：聽得到樓下早餐店的煎台、聞得到油煙
+   - 週四下午（預報有雨）：看得到窗框滲水
+2. 這一局選週四下午 3:00（預報有雨）
+
+[看屋只有一次，選了一個時段，就會錯過其他時段才有的線索]{.big-note}
+:::
+:::
+
+## 到現場：滑鼠移到窗框，點了才看得到水痕 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wrow}
+::: {.wshot}
+[點之前：滑鼠停在窗框]{.wcap}
+
+![](img/screens/ch7/d-before.webp){fig-alt="房間的窗戶，外面在下雨；滑鼠停在窗框上，出現虛線框和「看窗框、牆角、天花板・1 分」"}
+:::
+
+::: {.wshot}
+[點之後]{.wcap}
+
+![](img/screens/ch7/d-after.webp){fig-alt="同一扇窗，窗框下緣多了一塊水痕，標籤變成「已看過」"}
+
+[①]{.pin style="left:95%;top:74.2%"}
+:::
+:::
+
+::: {.wnotes}
+::: {.wshot}
+![](img/screens/ch7/d-chat.webp){fig-alt="對話中的觀察結果：窗框下緣有新的水痕，牆角摸起來濕濕的；房東說是之前的同學留下的，雨天稍微濕一點很正常"}
+
+[②]{.pin style="left:96.4%;top:5.8%"}
+
+[③]{.pin style="left:80.9%;top:45.8%"}
+:::
+
+1. 「看窗框、牆角、天花板」花 1 分鐘，窗框下緣出現水痕
+2. 看到的結果寫進對話和筆記本
+3. 房東馬上解釋：「之前的同學留下的」「雨天稍微濕一點很正常」「看起來沒問題就可以直接簽」
+:::
+:::
+
+## 聽聲音：這個時段聽不到隔壁唱歌 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/e-listen.webp){fig-alt="房間場景：上方工具列「安靜聽聲音・已看過」，窗邊出現聲音氣泡「安靜待了一分鐘，沒聽到什麼特別的聲音」"}
+
+[①]{.pin style="left:59.8%;top:5%"}
+
+[②]{.pin style="left:57.7%;top:81.2%"}
+:::
+
+::: {.wnotes}
+1. 場景上方的「安靜聽聲音」，花 1 分鐘
+2. 聲音用氣泡標在聲音來的方向；這次沒聽到特別的聲音
+
+::: {.wshot}
+[敲隔間牆、關門聽聲音]{.wcap}
+
+![](img/screens/ch7/e-knock.webp){fig-alt="觀察結果：敲牆是實實的水泥聲，房門很重，關上後幾乎聽不到走廊的聲音"}
+:::
+
+- 水泥牆、房門很重：這間的隔音其實沒問題
+- 隔壁的學生傍晚以後才會唱歌；走廊的吉他袋任何時段都看得到，但這一局沒看走廊
+:::
+:::
+
+## 浴室：排水孔旁的蟑螂，房東說「偶爾」 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/f-bath.webp){fig-alt="浴室場景：排水孔旁邊出現兩隻蟑螂和一個餌劑盒，標籤「看排水孔與角落・已看過」"}
+
+[①]{.pin style="left:54.8%;top:79.5%"}
+:::
+
+::: {.wnotes}
+::: {.wshot}
+![](img/screens/ch7/f-chat.webp){fig-alt="觀察結果：排水孔旁邊有兩隻蟑螂屍體，角落放著蟑螂餌劑；房東說這裡偶爾會有幾隻蟑螂；突然聽到走廊有人走過"}
+
+[②]{.pin style="left:96.4%;top:4.1%"}
+
+[③]{.pin style="left:80.9%;top:32.6%"}
+
+[④]{.pin style="left:96.4%;top:77.9%"}
+:::
+
+1. 點排水孔，畫面上出現蟑螂和餌劑
+2. 文字描述寫進對話和筆記本
+3. 房東：「偶爾會有幾隻」「等你住進去會更乾淨」
+4. 看屋中途會「突然聽到」一次聲音；這一局是走廊的腳步聲，屬於一般環境聲
+:::
+:::
+
+## 筆記本：看到、聽到的都記下來，做決定時可以回頭看 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot}
+![](img/screens/ch7/g-notebook.webp){fig-alt="我的筆記：九條觀察紀錄，包括窗框水痕、安靜聽聲音、敲牆、水壓、排水孔蟑螂、走廊腳步聲、獨立分電表、消防設備、隔壁一樓是早餐店"}
+:::
+
+::: {.wnotes}
+- 這一局看了 9 個地方，筆記本依序記下每一條
+- 看起來有問題的：第 1 條窗框水痕、第 5 條蟑螂、第 9 條隔壁一樓是早餐店（營業時間 05:00–11:00）
+- 看起來沒問題的：第 2 條安靜、第 3 條水泥牆、第 4 條水壓正常、第 7 條獨立分電表、第 8 條消防設備
+- 第 1 條後半的舊釘孔和膠帶痕跡，看起來可疑，報告會說明其實沒事
+
+[筆記本只記下租客親眼看到、聽到的事，不會寫出真相]{.big-note}
+:::
+:::
+
+## 房東說得含糊的地方，就再問一次 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wrow}
+::: {.wshot}
+![](img/screens/ch7/h-chat1.webp){fig-alt="房東說早餐店起床就有熱騰騰的早餐聞得到，超方便；觀察合約範本，押金條寫退租時扣除清潔費，沒寫金額；房東說清潔費等搬走時再依實際情況說明"}
+
+[①]{.pin style="left:80.9%;top:22.2%"}
+
+[②]{.pin style="left:96.4%;top:43.9%"}
+
+[③]{.pin style="left:80.9%;top:75.6%"}
+:::
+
+::: {.wshot}
+![](img/screens/ch7/h-chat2.webp){fig-alt="租客問外面早餐店會不會聞到油煙、浴室看到蟑螂；房東承認早上會有點油煙，樓梯間和廚房偶爾會看到蟑螂"}
+
+[④]{.pin style="left:17%;top:46.4%"}
+
+[⑤]{.pin style="left:80.9%;top:66.3%"}
+:::
+:::
+
+::: {.wnotes}
+1. 看到樓下早餐店，房東說成優點：「起床就有熱騰騰的早餐聞得到，超方便」
+2. 看合約範本：押金條寫「退租時扣除清潔費」，沒寫金額和算法
+3. 房東：「等你搬走時再依實際情況說明就好」，還是沒講清楚
+4. 追問早餐店油煙和浴室的蟑螂
+5. 房東才承認早上會有點油煙、樓梯間和廚房偶爾會看到蟑螂
+:::
+:::
+
+## 看完婉拒：報告先給決定評語、分數和行情 {data-chapter="7｜完整走查一局"}
+
+::: {.walk}
+::: {.wshot .fit}
+![](img/screens/ch7/i-report.webp){fig-alt="報告上半：第 1 間老公寓四樓雅房，婉拒，67 分還算小心；決定評語、租金行情，以及漏水及屋況 3/3"}
+
+[①]{.pin style="left:45.4%;top:3.7%"}
+
+[②]{.pin style="left:97.8%;top:12.5%"}
+
+[③]{.pin style="left:97.8%;top:37.9%"}
+
+[④]{.pin style="left:97.8%;top:73.7%"}
+:::
+
+::: {.wnotes}
+按「看完了」後選「婉拒，看下一間」，這一間就結算
+
+1. 67 分・還算小心（24 分中拿到 16 分）
+2. 決定評語：發現漏水、周邊環境、押金的問題後婉拒，給正面回饋，也提醒沒發現的鄰居問題
+3. 租金行情：5,800 元落在東區分租套（雅）房的 P25 到中位數之間，算一般價位
+4. 逐項結果：漏水在現場親眼看到，直接拿滿 3 分，並揭曉這次的真相和相關規定
+:::
+:::
+
+## 八類風險都有好幾個版本，其中也有「其實沒問題」的版本 {data-chapter="8｜八類風險設計"}
+
+```{python}
+#| output: asis
+RISK_STICKER = {"electricity": "meter", "leak": "window-leak", "noise": "thin-wall", "surroundings": "railway",
+                "neighbors": "door-music", "deposit": "deposit", "contract": "contract", "repair": "toolbox"}
+rows = ["| 類別 | 版本數 | 其實沒問題 | 有問題的版本 |", "|---|---|---|---|"]
+for key, vs in S.RISK_VARIANTS.items():
+    names = [next(f for f, _, _ in V.CLUES[key] if f in v["truth"]) for v in vs if v["kind"] == "risk"]
+    rows.append(f"| ![](img/stickers/{RISK_STICKER[key]}.webp){{.ticon}}{E.RISKS[key]['name']} | {len(vs)} | {len(vs) - len(names)} | {'／'.join(names)} |")
+print("\n".join(rows))
+```
+
+::: {.src}
+每局依建物排除矛盾的版本（例如透天厝不會有「樓上住戶」的問題）後各抽一個版本，至少 `{python} S.MIN_RISKY` 類真的有問題。表格由 `scenario.py`、`viewing.py` 產生
+:::
+
+## 以「鄰居與同住房客」為例：房東第一次含糊帶過，被追問才承認 {data-chapter="8｜八類風險設計"}
+
+```{python}
+#| output: asis
+WHEN = {"any": "任何時段", "evening": "傍晚以後", "morning": "早上", "rain": "下雨天", "dry": "沒下雨",
+        "weekday_day": "平日白天", "weekend": "週末"}
+rows = ["| 版本 | 房東第一次怎麼說 | 被追問後 | 看屋時的線索 |", "|---|---|---|---|"]
+for v in S.RISK_VARIANTS["neighbors"]:
+    frag, _, clues = next(c for c in V.CLUES["neighbors"] if c[0] in v["truth"])
+    tag = "其實沒問題" if v["kind"] == "ok" else frag
+    seen = "<br>".join(f"{V.ACTIONS[c['action']]['label']}（{'、'.join(WHEN[w] for w in c['when'])}）"
+                       for c in clues if c["key"])
+    rows.append(f"| {tag} | {v['reply'].rstrip('。')} | {v.get('followup', '').rstrip('。')} | {seen} |")
+print("\n".join(rows))
+```
+
+::: {.src}
+表格由 `scenario.py`（房東規則回覆）、`viewing.py`（線索）產生；LLM 房東會換句話說，但不能改掉事實
+:::
+
+## 每類 3 分：問到、追問、實際確認；在現場確認了直接拿滿分 {data-chapter="9｜評分與報告"}
+
+::: {.cards .c3}
+::: {.card}
+[問到　1 分]{.card-title}
+
+- 在訊息或看屋時問到這一類
+:::
+
+::: {.card}
+[追問　1 分]{.card-title}
+
+- 同一類問了 2 次以上
+- 或追問具體細節，例如「漏在哪裡」「幾點開始吵」
+:::
+
+::: {.card .green}
+[實際確認　直接 3 分]{.card-title}
+
+- 在現場看到這一類的關鍵線索
+- 電費、押金、契約：要求看帳單、寫進合約也算
+:::
+:::
+
+::: {.cards .c2 style="margin-top:18px"}
+::: {.card}
+[換算]{.card-title}
+
+- 8 類 × 3 分 = `{python} SC.POINTS_PER_RISK * n_risks` 分，換算成 100 分
+- 等第：`{python} grades_text`
+- 「其實沒問題」的類別也計分：問了又確認，才知道真的沒問題
+:::
+
+::: {.card}
+[同一份紀錄，一定得到同樣的分數]{.card-title}
+
+- 計分只看關鍵字和看屋紀錄，不呼叫任何模型
+- 報告寫出每一分的理由
+- 問到主題不等於識破房東話術，報告會分開寫
+:::
+:::
+
+## 決定另外給評語：發現問題後婉拒，會得到正面回饋 {data-chapter="9｜評分與報告"}
+
+::: {.cards .c2}
+::: {.card}
+[婉拒]{.card-title}
+
+::: {.drow}
+[有問題，你發現]{.dchip .good}[正面回饋：婉拒是明智的決定；有漏掉的也會提醒]{}
+:::
+
+::: {.drow}
+[有問題，你沒發現]{.dchip .warn}[提醒漏了哪些，給下次的建議]{}
+:::
+
+::: {.drow}
+[沒什麼問題]{.dchip}[不適合本來就可以婉拒]{}
+:::
+:::
+
+::: {.card}
+[決定租]{.card-title}
+
+::: {.drow}
+[有問題，你發現]{.dchip .good}[提醒把處理方式寫進合約、入住時拍照]{}
+:::
+
+::: {.drow}
+[有問題，你沒發現]{.dchip .warn}[警告入住後可能遇到哪些問題]{}
+:::
+
+::: {.drow}
+[沒什麼問題]{.dchip}[好選擇，記得把談好的條件寫進合約]{}
+:::
+:::
+:::
+
+::: {.src}
+「發現」＝在現場看到關鍵線索，或追問到房東承認。評語不併入 100 分。依據：`scoring.py` 的 `decision_review`
+:::
+
+## 報告還會比較租金行情、附上相關規定，也提醒分數的範圍 {data-chapter="9｜評分與報告"}
+
+::: {.cards .c3}
+::: {.card}
+[租金行情]{.card-title}
+
+- 雅房、分租套房和東區分租套(雅)房比：中位數 `{python} money(rent_room["p50"])` 元（P25 `{python} money(rent_room["p25"])`、P75 `{python} money(rent_room["p75"])`）
+- 家庭式整層和東區整戶出租三房的實價登錄比
+- 告訴你這間落在行情的哪一段；決定租的時候，太便宜或太貴都會另外提醒
+:::
+
+::: {.card}
+[相關規定]{.card-title}
+
+- 每一類附上相關的法規條號，例如押金、修繕責任、契約審閱期
+- 內容來自本機 LLM Wiki，整理自政府公布的法規與契約範本
+- 註明僅供學習，不是法律意見
+:::
+
+::: {.card}
+[分數的範圍]{.card-title}
+
+- 分數只看八類常見風險
+- 房東是不是屋主、夜歸路線與治安、簽約與入住點交等，都要另外確認
+- 拿到 100 分時，也會提醒滿分不代表房子完全沒問題
+:::
+:::
+
+<!-- ============================== 第三篇：設計與方法（第 10～14 章） ============================== -->
+
+## {.paper data-chapter="10｜設計決策與取捨" background-color="#FBF3E4"}
+
+::: {.chapter-page}
+[吉屋出租]{.redslip .big}
+
+::: {}
+[第三篇]{.no style="font-size:2.6em"}
+
+[設計與方法]{style="display:block;font-size:2.2em;font-weight:900;color:var(--red-ink);margin:.15em 0 .3em"}
+
+[為什麼這樣設計，用了哪些方法，資料從哪裡來]{.lead style="display:block"}
+
+[10 設計決策與取捨　11 系統架構　12 使用的方法　13 資料來源　14 隱私與防劇透]{.muted style="display:block;font-size:.75em;margin-top:1.2em"}
+:::
+:::
+
+## 房子用模擬的、行情用官方統計：評分需要真相，也不拿真實物件當反面教材 {data-chapter="10｜設計決策與取捨"}
+
+::: {.cards .c2}
+::: {.card}
+[不用真實物件]{.card-title}
+
+- **為什麼**：要判斷玩家有沒有發現問題，系統必須先知道問題是什麼；真實物件的真相沒有人知道
+- **也是因為**：不能把真實房東、真實地址當成反面教材
+- **取捨**：房子、房東都是模擬的，但問題類型取材自真實經驗，行情與法規用真實資料
+:::
+
+::: {.card}
+[不爬租屋網站]{.card-title}
+
+- **為什麼**：刊登內容屬於刊登者，裡面也不會寫缺點，抓下來也沒有真相可以評分
+- **取而代之**：租金行情用內政部的租金統計與實價登錄，存成本機快照，附來源與查詢日期
+- **取捨**：行情不是即時的，但來源清楚、可以重現
+:::
+:::
+
+## 規則決定事實與分數，LLM 只負責「怎麼說」 {data-chapter="10｜設計決策與取捨"}
+
+::: {.cards .c2}
+::: {.card}
+[規則優先]{.card-title}
+
+- **為什麼**：沒有 API Key 也要能完整玩；自動測試不能花模型額度；同一份紀錄要得到同樣分數
+- **做法**：問到哪一類、第幾次、看到什麼線索，全部由規則判斷；LLM 房東只負責措辭，呼叫失敗就退回規則回覆
+- **取捨**：判斷靠關鍵字，換個說法可能漏判
+:::
+
+::: {.card}
+[學長姐拿不到真相，所以不會劇透]{.card-title}
+
+- **為什麼**：學長姐如果知道答案，一問就劇透，就練習不到
+- **做法**：學長姐的提示裡只有公開資訊、對話、玩家已經看到的東西和 Wiki 摘要，沒有房屋真相
+- **房東呢**：房東 LLM 拿得到真相，因為它要前後一致；但提示規定不能改寫、不能否認，只能含糊帶過
+:::
+:::
+
+## 看屋限時、鄰居獨立一類：都是為了更像真的看屋 {data-chapter="10｜設計決策與取捨"}
+
+::: {.cards .c2}
+::: {.card}
+::: {.stk-corner}
+![](img/stickers/room.webp){.stk fig-alt=""}![](img/stickers/bathroom.webp){.stk fig-alt=""}
+:::
+
+[看屋限時 `{python} V.TOTAL_MINUTES` 分鐘、只能看一次]{.card-title}
+
+- **為什麼**：真的看屋時，房東在旁邊等，不可能每個角落都看；要練習的是「先看什麼」
+- **做法**：講一句話 `{python} V.TALK_MINUTES` 分鐘，觀察動作 `{python} min_action`～`{python} max_action` 分鐘；每種建物能做的動作合計都超過 `{python} V.TOTAL_MINUTES` 分鐘
+- **再加上時段**：同一間房子，傍晚、早上、下雨天看得到的線索不一樣
+:::
+
+::: {.card}
+::: {.stk-corner}
+![](img/stickers/thin-wall.webp){.stk fig-alt=""}![](img/stickers/door-music.webp){.stk fig-alt=""}
+:::
+
+[「鄰居與同住房客」和「房屋隔音」分開]{.card-title}
+
+- **為什麼**：親身遇過「牆是水泥牆，隔壁還是在唱歌」；隔音是房子的問題，鄰居是人的問題
+- **做法**：兩類各自抽版本；可能隔音很好，鄰居卻很吵
+- **例子**：示範情境就是「水泥隔間、實心房門」＋「隔壁傍晚以後彈吉他唱歌」
+:::
+:::
+
+## 後端掌握真相，瀏覽器只拿得到白名單欄位 {data-chapter="11｜系統架構"}
+
+::: {.arch}
+::: {.arch-row}
+::: {.abox .browser}
+[瀏覽器]{.alabel}
+
+`static/`：index.html、app.js、report.js、style.css　原生 HTML／CSS／JS，不載入外部資源
+:::
+:::
+
+[HTTP API：只送出白名單欄位（`public_view`）]{.aarrow}
+
+::: {.arch-row}
+::: {.abox .server}
+[web.py（FastAPI）]{.alabel}
+
+頁面、API；每位使用者各自的 session；組出送給瀏覽器的白名單資料
+:::
+:::
+
+[↕]{.aarrow}
+
+::: {.arch-row .four}
+::: {.abox .logic}
+[engine.py]{.alabel}
+
+回合流程、判斷問到哪一類
+:::
+
+::: {.abox .logic}
+[scenario.py]{.alabel}
+
+隨機情境與房屋真相
+:::
+
+::: {.abox .logic}
+[viewing.py]{.alabel}
+
+看屋時段、動作、線索
+:::
+
+::: {.abox .logic}
+[scoring.py]{.alabel}
+
+評分、決定評語、報告
+:::
+:::
+
+[↕]{.aarrow}
+
+::: {.arch-row .two}
+::: {.abox .model}
+[providers/]{.alabel}
+
+rules｜mock｜groq｜claude　房東、學長姐的措辭
+:::
+
+::: {.abox .data}
+[knowledge/]{.alabel}
+
+LLM Wiki `{python} n_wiki` 頁、租金行情快照 rent_ncku.json
+:::
+:::
+:::
+
+::: {.arch-side}
+[只在後端]{.tag}
+
+房東個性、風險版本、真相、線索表、評分細節
+
+[開發時才用]{.tag style="background:var(--ink-2)"}
+
+Claude Code ＋ Twinkle Hub（MCP）查資料，存成 `knowledge/` 的本機檔案；遊戲執行時不連線
+:::
+
+## 方法一：規則引擎與固定真相，讓每一局可以重現、可以評分 {data-chapter="12｜使用的方法"}
+
+::: {.method}
+::: {.mcell}
+[是什麼]{.mlabel}
+
+開局時抽出房東個性 `{python} n_personas` 種 × 建物 `{python} n_buildings` 種 × 價位 `{python} len(S.PRICE_TIERS)` 種 × 八類風險各一個版本，共 `{python} money(n_combos)` 種組合；真相存在後端，這一局不會變
+:::
+
+::: {.mcell}
+[為什麼]{.mlabel}
+
+評分要對照已知的真相；LLM 不可靠，不能讓它決定事實
+:::
+
+::: {.mcell}
+[怎麼用]{.mlabel}
+
+- 依關鍵字判斷問到哪一類、第幾次問
+- 依時段和觀察動作決定看到哪些線索
+- 情境與建物矛盾的版本會被排除
+:::
+
+::: {.mcell}
+[實際例子]{.mlabel}
+
+同一個 seed 一定抽到同一局；示範模式固定是「`{python} S.BUILDINGS[S.DEMO["building"]]["name"]`」與三個固定時段，方便錄影與重現
+:::
+:::
+
+## 方法二：模型可以替換，沒有金鑰或呼叫失敗時退回規則回覆 {data-chapter="12｜使用的方法"}
+
+::: {.method}
+::: {.mcell}
+[是什麼]{.mlabel}
+
+`providers/` 定義同一個介面，四種模式可以換：rules（規則）、mock（固定假回應）、groq、claude；用 `.env` 的 `MODEL` 設定
+:::
+
+::: {.mcell}
+[為什麼]{.mlabel}
+
+遊戲邏輯不綁死特定模型；沒有 API Key 也能完整遊玩；測試用 mock，不連網
+:::
+
+::: {.mcell}
+[怎麼用]{.mlabel}
+
+- 設定不完整時不報錯，直接用規則模式並說明原因
+- 每次啟動有請求上限（預設 `{python} PG.GroqProvider.__init__.__defaults__[1]` 次），記錄 token 用量但不記錄金鑰
+- 逾時、限流、錯誤時，這一句改用規則回覆
+:::
+
+::: {.mcell}
+[實際例子]{.mlabel}
+
+這次實測與展示的設定：MODEL=`{python} model_spec`
+
+畫面左下角會顯示目前模式，例如「規則模式（不使用模型）」
+:::
+:::
+
+## 方法三：實測與展示用 Groq，額度用完或出錯也不會卡住 {data-chapter="12｜使用的方法"}
+
+::: {.method}
+::: {.mcell}
+[是什麼]{.mlabel}
+
+Groq 是提供開放權重模型 API 的雲端服務；這個專案用的模型是 `{python} model_spec.split(":", 1)[1]`
+:::
+
+::: {.mcell}
+[為什麼]{.mlabel}
+
+有免費額度、回應快，適合少量實測與錄影；額度以 Groq 官方當時的說明為準
+:::
+
+::: {.mcell}
+[怎麼用]{.mlabel}
+
+- 推理模型預設推理強度 low，輸出上限放寬到 1024 token（含思考過程）<!-- 來源：providers/__init__.py create_provider -->
+- 逾時 `{python} int(PG.GroqProvider.__init__.__defaults__[0])` 秒；伺服器錯誤或連線失敗重試 1 次
+- 被限流（429）不重試，直接退回規則回覆
+:::
+
+::: {.mcell}
+[和其他模式的關係]{.mlabel}
+
+- 自動化測試全部離線，用假的連線模擬 Groq 的各種錯誤，不呼叫任何模型
+- Claude provider 也已實作，但這次沒有用於展示
+:::
+:::
+
+## 方法四：LLM 房東可以換句話說，但不能改掉事實 {data-chapter="12｜使用的方法"}
+
+::: {.cards .c2}
+::: {.card}
+[提示裡放了什麼]{.card-title}
+
+- 房東個性、物件公開資訊
+- 這一局八類的固定事實，標明【缺點】或【沒問題】
+- 房屋日常資料（水費、停車、消防……），屋主一定知道，要直接回答
+- 每一回合附上內部提示：這句問到哪一類、第幾次問、租客剛剛在現場看到什麼
+:::
+
+::: {.card}
+[揭露規則（節錄）]{.card-title}
+
+- 不主動提缺點；第一次被問含糊帶過，但不能說謊否認
+- 被追問或問得很具體時，要承認事實，可以淡化
+- 不編造資料沒有的設施，例如電梯、警衛
+- 不宣稱「政府規定」「這樣合法」
+- 租客已經在現場看到的事，不能否認
+:::
+:::
+
+::: {.card .amber style="margin-top:14px;font-size:.85em"}
+**Groq 實測紀錄（V0.2，openai/gpt-oss-120b）**　問「下雨會漏水嗎？」→ 房東：「以前下大雨會有一點潮濕啦，但最近看起來都很正常」（含糊，但沒有否認）　追問「窗框會滲水嗎？」→ 房東：「會有點小滲水，雨大時稍微濕濕的，但不會影響住人…」（承認並淡化）
+:::
+
+::: {.src}
+依據：`llm_landlord.py`；房東單次回覆最多 `{python} LL.MAX_REPLY_LENGTH` 字，只傳最近 `{python} LL.HISTORY_LIMIT` 則對話給模型
+:::
+
+## 方法五：學長姐只在你主動問時出現，看不到真相，也不亂講法規 {data-chapter="12｜使用的方法"}
+
+::: {.method}
+::: {.mcell}
+[是什麼]{.mlabel}
+
+右側的「學長姐私訊」：一位租過好幾次房子的大學生，像在 LINE 上回訊息，1～3 句
+:::
+
+::: {.mcell}
+[為什麼]{.mlabel}
+
+第一次租屋的人常會問學長姐；但學長姐不能直接給答案，否則就練習不到
+:::
+
+::: {.mcell}
+[怎麼用]{.mlabel}
+
+- 提示裡只有公開資訊、對話、玩家已經看到的東西、一般注意事項
+- 依問題找最多 `{python} LS.WIKI_PAGES` 頁 Wiki 摘要放進提示；Wiki 沒寫的法規，只能說「要再查一下」
+:::
+
+::: {.mcell}
+[實際例子]{.mlabel}
+
+可以把物件卡分享給學長姐，或用快速提問按鈕；學長姐會點出房東哪句話說得含糊、可以怎麼追問，但不會說「這間一定有問題」
+:::
+:::
+
+## 方法六：LLM Wiki 把政府法規整理成本機知識庫，讓學長姐和報告有來源可查 {data-chapter="12｜使用的方法"}
+
+::: {.method}
+::: {.mcell}
+[是什麼]{.mlabel}
+
+從政府網站下載租賃住宅市場發展及管理條例、契約應記載及不得記載事項、契約書範本、民法租賃條文、租金補貼規定，整理成白話的 Markdown，共 `{python} n_wiki` 頁：原始規定 `{python} wiki_dirs["sources"]` 頁、概念 `{python} wiki_dirs["concepts"]` 頁、情境 `{python} wiki_dirs["scenarios"]` 頁
+:::
+
+::: {.mcell}
+[為什麼]{.mlabel}
+
+LLM 很容易把法規講錯；放在本機、附來源與日期，離線也能用
+:::
+
+::: {.mcell}
+[怎麼用]{.mlabel}
+
+- 關鍵字查詢，找到的頁面摘要放進學長姐的提示
+- 報告的「相關規定」附條號
+- 測試確認每個引用的條號都真的出現在 Wiki 原文裡
+:::
+
+::: {.mcell}
+[限制與核對]{.mlabel}
+
+- 不是即時法規，查詢只靠關鍵字
+- 2026-12-09 用 Twinkle Hub 核對條例與民法共 10 條現行條文，和 Wiki 逐字一致
+:::
+:::
+
+## 方法七：用 MCP 連上 Twinkle Hub，開發時查政府開放資料 {data-chapter="12｜使用的方法"}
+
+::: {.mcp-flow}
+[Claude Code]{.mnode}[MCP]{.mlink}[Twinkle Hub]{.mnode}[查詢]{.mlink}[政府開放資料]{.mnode}[存檔]{.mlink}[knowledge/ 本機快照]{.mnode .green}
+:::
+
+::: {.cards .c2 style="margin-top:16px"}
+::: {.card}
+[是什麼]{.card-title}
+
+- **MCP**（Model Context Protocol）：讓 AI 工具連接外部資料與工具的開放協定
+- **Twinkle Hub**：Twinkle AI 團隊營運的 MCP 服務，把各地政府開放資料平臺整合成一個端點；首頁列出臺灣資料集 52,000 筆（data.gov.tw）；由民間團隊營運，不是政府機關的系統
+:::
+
+::: {.card}
+[本專案怎麼用]{.card-title}
+
+- 只在**開發時**透過 Claude Code 使用：查臺南市東區租賃實價登錄、核對法規條文
+- 結果存成 `knowledge/` 的本機檔案，附來源與查詢日期
+- 遊戲執行時不連線：外部服務有額度限制（免費方案每 5 小時 50 點），展示時不能依賴它
+:::
+:::
+
+::: {.card .amber style="margin-top:16px"}
+**查到資料之後，還要判斷能不能用**：東區分租雅房的實價登錄只有 `{python} lvr_room["n"]` 筆，同一間還重複登錄 3 次，中位數 `{python} money(lvr_room["p50"])` 元反而比內政部統計的東區分租套(雅)房 `{python} money(rent_room["p50"])` 元還高，判斷樣本不足，改用內政部租金統計
+:::
+
+::: {.src}
+Twinkle Hub 現況依 hub.twinkleai.tw 首頁、說明文件與方案頁（查詢日期 2026-12-10）
+:::
+
+## 方法八：用 Claude Code 分階段開發，每一步都測試、記錄、等確認 {data-chapter="12｜使用的方法"}
+
+::: {.dev-steps}
+[CLAUDE.md<br><small>開發指引：原則、界線、不做的事</small>]{.dstep}[改版計畫書<br><small>拆成好幾個階段</small>]{.dstep}[一次做一個階段<br><small>Claude Code 寫程式與測試</small>]{.dstep}[跑離線測試<br><small>`python -m unittest`</small>]{.dstep}[git commit<br><small>附說明</small>]{.dstep}[實測、確認<br><small>再進下一階段</small>]{.dstep}
+:::
+
+::: {.cards .c2 style="margin-top:20px"}
+::: {.card}
+[為什麼這樣做]{.card-title}
+
+- 一次只改一個地方，出錯容易找
+- 每一步都有測試和 commit，可以隨時退回
+- 方向和取捨自己決定，AI 負責實作
+:::
+
+::: {.card}
+[目前的成果]{.card-title}
+
+- `{python} n_commits` 個 commit
+- `{python} n_tests` 個離線測試
+- 開發指引把「不做的事」寫清楚：例如不爬租屋網站、測試不呼叫付費模型、API Key 不進程式碼
+:::
+:::
+
+## 資料來源都附查詢日期，也寫清楚限制 {data-chapter="13｜資料來源"}
+
+| 資料 | 來源 | 日期 | 限制 |
+|---|---|---|---|
+| 租金行情（主要） | 內政部地政司「臺南市東區租金統計資訊」，115 年上半年 | `{python} rent_published` 發布；租約有效日 `{python} rent_valid_at` | 以租金補貼的有效租約統計；分租套房和雅房合在同一類 |
+| 整層出租行情 | 內政部不動產租賃實價登錄（經 Twinkle Hub 查詢） | 租賃日 `{python} RENT["sources"]["lvr_whole_unit"]["data_period"].split("（")[0]`；查詢 `{python} RENT["sources"]["lvr_whole_unit"]["retrieved_at"]` | 主要是仲介、代管案件，房東自行出租多半沒登錄，可能偏高 |
+| 法規 | 政府網站公布的法規與契約範本，整理成 LLM Wiki | 2026-12-09 以 Twinkle Hub 核對 10 條現行條文 | 不是即時法規，不構成法律意見 |
+| 問題類型 | 自身租屋經驗 | | 不代表任何真實物件 |
+
+::: {.src}
+完整來源網址列在最後的參考資料頁；數字由 `knowledge/rent_ncku.json` 讀出
+:::
+
+## 真相不出後端、API Key 不出 .env、不收集個資 {data-chapter="14｜隱私與防劇透"}
+
+::: {.cards .c3}
+::: {.card}
+[防劇透：白名單]{.card-title}
+
+- 送到瀏覽器的資料只從白名單欄位組成
+- 遊戲進行中不顯示風險清單、不顯示「已問幾項」
+- 報告、真相只在結算後才送出
+:::
+
+::: {.card}
+[用測試確認]{.card-title}
+
+- 用 40 組隨機情境跑完整流程，檢查遊戲中每個 API 回應都不含真相文字、房東個性
+- 看屋時沒看到的線索，也不會出現在回應裡
+:::
+
+::: {.card}
+[隱私與金鑰]{.card-title}
+
+- API Key 只放在 `.env`，不進程式碼、Git、畫面和紀錄
+- 不收集真實個資；地點不寫真實門牌
+- 每位使用者的遊戲狀態各自獨立
+:::
+:::
+
+<!-- ============================== 第四篇：品質與歷程（第 15～18 章） ============================== -->
+
+## {.paper data-chapter="15｜測試與品質" background-color="#FBF3E4"}
+
+::: {.chapter-page}
+[吉屋出租]{.redslip .big}
+
+::: {}
+[第四篇]{.no style="font-size:2.6em"}
+
+[品質與歷程]{style="display:block;font-size:2.2em;font-weight:900;color:var(--red-ink);margin:.15em 0 .3em"}
+
+[怎麼確認它是對的、怎麼一路改到現在、AI 做了哪些事]{.lead style="display:block"}
+
+[15 測試與品質　16 開發歷程與實測修正　17 示範模式　18 AI 協作說明]{.muted style="display:block;font-size:.75em;margin-top:1.2em"}
+:::
+:::
+
+## `{python} n_tests` 個離線測試，不連網、不呼叫任何模型 {data-chapter="15｜測試與品質"}
+
+::: {.cards .c2}
+::: {.card}
+[測試涵蓋範圍]{.card-title}
+
+```{python}
+#| output: asis
+print("| 範圍 | 測試數 |\n|---|---|")
+for name, files in TEST_GROUPS:
+    print(f"| {name} | {sum(tests_by_file[f] for f in files)} |")
+other = sum(tests_by_file.values()) - sum(tests_by_file[f] for _, fs in TEST_GROUPS for f in fs)
+if other:
+    print(f"| 其他 | {other} |")
+```
+:::
+
+::: {.card}
+[為什麼測試不能呼叫模型]{.card-title}
+
+- **額度**：Groq 免費額度有限，Claude 要付費
+- **可重現**：模型每次回答都不一樣，測試結果要固定
+- **做法**：用 mock、假的連線、假的 SDK 模擬回應與各種錯誤（429、逾時、金鑰錯誤）
+:::
+:::
+
+## 實測用 Groq 玩，測試用規則和假資料：兩者分開 {data-chapter="15｜測試與品質"}
+
+::: {.cards .c2}
+::: {.card}
+[離線自動測試（每次修改都跑）]{.card-title}
+
+- `python -m unittest`，不需要網路和 API Key
+- 檢查遊戲邏輯、評分、看屋線索、API 流程、防外洩
+- 例：同一份對話紀錄一定得到同樣分數；遊戲中的回應不含真相
+:::
+
+::: {.card}
+[Groq 實際遊玩（手動）]{.card-title}
+
+- 在 `.env` 設定 `MODEL=groq:…`，實際問房東、問學長姐
+- 記下不合理的回答，回報後修改提示或資料
+- 修改後再跑一次離線測試，確認沒有改壞別的地方
+:::
+:::
+
+## 從規則版到 HTML 看屋版：一路的版本 {data-chapter="16｜開發歷程與實測修正"}
+
+::: {.timeline}
+::: {.tl}
+[V0.1]{.tl-v}
+
+規則版可玩：問房東、計分
+:::
+
+::: {.tl}
+[V0.2]{.tl-v}
+
+可替換的 LLM 房東（mock、Groq、Claude）
+:::
+
+::: {.tl}
+[V0.3]{.tl-v}
+
+學長姐私訊
+:::
+
+::: {.tl}
+[V0.4]{.tl-v}
+
+LLM Wiki 租屋法規
+:::
+
+::: {.tl}
+[V0.5]{.tl-v}
+
+可解釋評分、隨機情境、婉拒看下一間
+:::
+
+::: {.tl .now}
+[V0.6]{.tl-v}
+
+HTML 介面、八類風險、現場看屋、報告頁、成大行情、示範模式
+:::
+:::
+
+::: {.cards .c2 style="margin-top:20px"}
+::: {.card}
+[V0.6 怎麼做的]{.card-title}
+
+- 依改版計畫分成好幾個階段，一次做一個
+- 現場看屋另外寫了畫面規格，分 5 步完成：場景資料、場景圖、熱區、狀態圖層與時段、聲音示意
+- 每一步都附截圖、跑測試、commit，看過再繼續
+:::
+
+::: {.card}
+[實測後加的東西（例）]{.card-title}
+
+- 看屋時段限制在早上 9 點到晚上 7 點
+- 更多可以互動的東西：開窗、公共洗衣機、機車停車格
+- 實際確認了就直接拿滿 3 分
+- 報告加上「分數範圍」提醒
+:::
+:::
+
+::: {.src}
+依據：`docs/開發紀錄.md`、git 紀錄（V0.6 期間 2026-12-07～12-09）
+:::
+
+## 實測發現房東、學長姐講話不合理，改提示也改資料 {data-chapter="16｜開發歷程與實測修正"}
+
+| 實測時發現 | 原因 | 修正後 |
+|---|---|---|
+| 房東說「電費所有住戶平均分攤」，有分電表卻這樣算，不合常理 | 電費設定太粗略，模型自己補了不合理的細節 | 電費版本改成「有分電表但一度 6 元，說不出怎麼算、拿不出台電帳單」；提示要求房東「惡在含糊推託，不說自曝其短的話」 |
+| 問「洗衣機要付費嗎」，房東回「要再確認」 | 房東只拿到風險資料，日常小事都靠模型自己編 | 新增 24 項房東一定知道的日常資料；提示規定日常資料要直接回答，不可以說「要再確認」 |
+| 學長姐一次講一長串，像條列清單 | 提示沒有限制長度和口吻 | 改成 1～3 句聊天口吻，只回應最近關心的那件事 |
+| 「有管理費嗎」被當成問押金，房東答非所問 | 關鍵字歸類錯誤 | 「管理費」改由日常資料回答，不算押金 |
+| 問了「租客會很吵嗎」，報告卻說沒問到鄰居 | 鄰居的關鍵字只有「其他房客」，沒有「租客」 | 「吵」加上講到住在這裡的人（租客、房客等），也算問到鄰居 |
+| 已經問過電費，報告的「下次可以注意」還是建議去問電費 | 每一類只有一條固定建議 | 問過的類別改成建議下一步怎麼實際確認，例如請房東拿電費單來看 |
+
+::: {.src}
+依據：`docs/開發紀錄.md` 2.5、2.6、2.10ag 節與 git 紀錄
+:::
+
+## 示範模式：固定情境，錄影和重現都一樣 {data-chapter="17｜示範模式"}
+
+::: {.shot-wrap}
+::: {.shot}
+![](img/screens/demo-mode.png){fig-alt="示範模式的物件頁：左邊物件卡、中間房東對話、右邊學長姐私訊，右下角有「示範情境」標籤"}
+
+[①]{.pin style="left:12%;top:5%"}
+
+[②]{.pin style="left:0%;top:90%"}
+
+[③]{.pin style="left:93%;top:90%"}
+:::
+
+::: {.shot-notes}
+1. **固定物件**：`{python} S.BUILDINGS[S.DEMO["building"]]["name"]`、`{python} S.PERSONAS[S.DEMO["persona"]]["name"]`；八類風險版本固定，三個看屋時段也固定
+2. **目前模式**：畫面左下角顯示用規則還是用模型
+3. **「示範情境」標籤**：提醒這是固定情境；婉拒後的下一間也是固定的
+
+[怎麼開：在 `.env` 加 `DEMO=1`，或在網址加 `?demo=1`]{.big-note}
+:::
+:::
+
+## 使用的模型與工具：開發、遊戲執行、插圖各用不同的 AI {data-chapter="18｜AI 協作說明"}
+
+| 工具（模型） | 做了什麼 | 什麼時候用 | 操作畫面截圖 |
+|---|---|---|---|
+| Claude 對話（claude.ai，Claude Opus 5.5） | 討論定位、玩法、介面、插圖提示詞 | 開發期間 | 例一～三、附錄 B |
+| Claude Code（Claude Opus 5.5） | 撰寫程式與離線測試、整理文件與簡報 | 開發期間 | 例四、附錄 B |
+| Gemini（Nano Banana 3） | 插圖 4 張、貼紙 18 張 | 製作簡報 | 附錄 A |
+| Groq（openai/gpt-oss-120b） | 遊戲中房東和學長姐的回覆 | 遊戲執行時（選用） | 第 7 章 |
+| Twinkle Hub（MCP，不是模型） | 查租金實價登錄、核對法規條文 | 開發期間，透過 Claude Code | 例三 |
+
+::: {.src}
+沒有設定模型時，遊戲用規則回覆，不呼叫任何 AI；計分一律不依賴 LLM。完整提示詞見 GitHub 的 `docs/img/illustrations/CREDITS.md`、`docs/img/stickers/CREDITS.md`，每次修改的原因見 `docs/開發紀錄.md`
+:::
+
+## AI 協作：方向與取捨自己決定，AI 負責實作與整理 {data-chapter="18｜AI 協作說明"}
+
+| | 我 | AI 工具 |
+|---|---|---|
+| 構想與玩法 | 主題、遊戲流程、八類風險、看屋規則、評分方向 | Claude 對話中提出設計選項供選擇 |
+| 情境內容 | 依自身租屋經驗決定問題類型與房東話術方向 | 撰寫版本細節、話術草稿，經確認後採用 |
+| 程式 | 審查、實測、回報問題、決定取捨 | Claude Code 撰寫程式與離線測試 |
+| 資料 | 決定要用哪些官方資料、判斷資料可信度 | 透過 Twinkle Hub 查詢並整理 |
+| 實測 | 用 Groq 實際遊玩、記錄不合理的回應 | 依回饋修正提示與設定 |
+| 簡報 | 動機文案、風格決定、插圖構想與挑選 | Claude 對話協助擬提示詞；Claude Code 排版與整理內容；Gemini 依提示詞生成插圖和貼紙 |
+
+::: {.src}
+遊戲執行時，房東與學長姐的對話由 Groq 上的 LLM 產生；計分不依賴 LLM，同一份紀錄一定得到同樣分數
+:::
+
+## 插圖由 Gemini 生成：先做角色設定圖，讓每張圖的角色一致 {data-chapter="18｜AI 協作說明"}
+
+::: {.illus-quote}
+::: {.pic}
+::: {.illus-wrap}
+![](img/illustrations/characters.webp){.illus fig-alt="三個角色並排的設定圖：背著背包、穿淺藍上衣的大學生；穿花上衣、拿手機和鑰匙的房東阿姨；穿橘色帽T、拿吉他的隔壁鄰居"}
+
+[我]{.caption-tag style="left:23%;top:92%"}
+
+[房東]{.caption-tag style="left:47%;top:92%"}
+
+[隔壁鄰居]{.caption-tag style="left:72%;top:92%"}
+:::
+:::
+
+::: {.quote style="font-size:.85em"}
+- 寫提示詞，Gemini 生成，再從中挑選
+- 先生成三個角色的設定圖，之後每張插圖都附上這張圖當參考，角色的長相、衣服才會一致
+- 圖裡不放文字，對白和擬聲詞是在簡報上另外疊上去的
+- 簡報只做縮圖、切圖和格式轉換，不修改畫面內容；提示詞記錄在 `docs/img/illustrations/CREDITS.md`
+:::
+:::
+
+## 例一：要做真實物件還是模擬？方向由我決定，AI 說明取捨 {data-chapter="18｜AI 協作說明"}
+
+::: {.ai-ex}
+::: {.ai-shots}
+![](img/ai/chat-01-定位-模擬或真實.png){fig-alt="Claude 對話截圖：我列出想法與疑問，Claude 建議模擬為核心、真實資料佐證，並列表說明哪些部分模擬、哪些用真實資料"}
+
+![](img/ai/chat-02-新增鄰居類-實際確認計分.png){fig-alt="Claude 對話截圖：我回覆實戰模式不放、鄰居要列入、實際確認要計分，Claude 建議把隔音拆成房屋隔音、周邊環境、鄰居三類"}
+:::
+
+::: {.ai-notes}
+- 問：該用真實物件，還是做模擬對話練習？
+- 判斷：評分需要已知的真相，所以房屋模擬、行情與法規用真實資料
+:::
+:::
+
+## 例二：看屋畫面先在對話裡做雛形，再實作成遊戲畫面 {data-chapter="18｜AI 協作說明"}
+
+::: {.ai-ex}
+::: {.ai-shots}
+![](img/ai/chat-04-看屋畫面雛形.png){fig-alt="Claude 對話截圖：我問看屋畫面能不能點窗框、廁所、聽聲音，Claude 畫出房間雛形，有虛線框的觀察點和剩餘時間"}
+
+![](img/screens/ch7/e-listen.webp){fig-alt="遊戲實際的看屋畫面"}
+:::
+
+::: {.ai-notes}
+- 問：看屋畫面能不能點窗框、廁所，或聽到房外的聲音？
+- 左圖：用 HTML／SVG 畫出可點選的房間雛形
+- 右圖：實際看屋畫面
+:::
+:::
+
+## 例三：Twinkle Hub 查到的行情，我覺得偏高，改用樣本更多的統計 {data-chapter="18｜AI 協作說明"}
+
+::: {.ai-ex}
+::: {.ai-shots}
+![](img/ai/chat-05-質疑實價登錄行情.png){fig-alt="Claude 對話截圖：我貼上 Claude Code 透過 Twinkle Hub 查到的實價登錄行情，問是不是資料少又高估；Claude 找到內政部租金補貼統計來比對"}
+:::
+
+::: {.ai-notes}
+- Claude Code 透過 Twinkle Hub 查實價登錄：東區雅房只有 16 筆，中位數 7,000 元
+- 問：是不是資料太少且高估了？
+- 找到內政部租金補貼統計：東區 7,395 份租約，中位數 6,750 元
+- 遊戲改以內政部統計為主要行情來源，實價登錄只當參考（`knowledge/rent_ncku.json`）
+:::
+:::
+
+## 例四：實測後回報問題，Claude Code 修正程式與提示 {data-chapter="18｜AI 協作說明"}
+
+::: {.ai-ex}
+::: {.ai-shots .stack}
+![](img/ai/cc-02-實測回饋修正.png){fig-alt="Claude Code 截圖：我回報角色圖放錯版本、學長姐收到分享物件卡時不要從水費開始建議、把突兀的 icon 改掉，Claude Code 回覆逐項處理"}
+
+![](img/ai/cc-03-回饋指令摘要.png){fig-alt="Claude Code 對話摘要：列出我歷次的回饋，例如房東不會不知道熱水器位置、實際確認計分太嚴格、看報告不用列 LLM wiki"}
+:::
+
+::: {.ai-notes}
+- 自己用 Groq 玩，詢問不合理的對話
+- 例如：房東不會不知道熱水器在哪
+- 修改提示與資料，每次修改的原因記錄在 `docs/開發紀錄.md`
+:::
+:::
+
+<!-- ============================== 第五篇：結語（第 19～21 章） ============================== -->
+
+## {.paper data-chapter="19｜限制" background-color="#FBF3E4"}
+
+::: {.chapter-page}
+[吉屋出租]{.redslip .big}
+
+::: {}
+[第五篇]{.no style="font-size:2.6em"}
+
+[結語]{style="display:block;font-size:2.2em;font-weight:900;color:var(--red-ink);margin:.15em 0 .3em"}
+
+[已知限制、預期成果與參考資料]{.lead style="display:block"}
+
+[19 限制　20 結語　21 參考資料]{.muted style="display:block;font-size:.75em;margin-top:1.2em"}
+:::
+:::
+
+## 已知限制：模擬、關鍵字判斷、LLM 偶爾說錯，都有對應的保底 {data-chapter="19｜限制"}
+
+::: {.cards .c2}
+::: {.card}
+[情境與評分]{.card-title}
+
+- 情境是模擬的：問題類型取材自真實經驗，但不代表任何真實物件
+- 評分以關鍵字和觀察動作判斷，換一種說法可能漏判
+- 分數只涵蓋八類常見風險，報告會提醒
+:::
+
+::: {.card}
+[LLM 與法規]{.card-title}
+
+- LLM 房東由提示約束固定事實，但偶爾仍可能說錯；規則版是保底
+- LLM Wiki 不是即時法規，不構成法律意見
+- Claude provider 已實作，但沒有用真實金鑰實測；實測與展示都用 Groq
+:::
+
+::: {.card}
+[租金行情]{.card-title}
+
+- 內政部租金統計以租金補貼的有效租約計算，分租套房和雅房合在同一類
+- 實價登錄主要是仲介、代管案件，房東自行出租多半沒有登錄，可能偏高
+:::
+
+::: {.card}
+[範圍]{.card-title}
+
+- 遊戲專注在看屋與做決定
+- 動機裡的部分經驗（爽約、不熟物件的房仲、愛聊天的房東、洗衣店旁）沒有納入
+:::
+:::
+
+## 在簽約之前，先在模擬裡「被坑一次」 {data-chapter="20｜結語"}
+
+::: {.cards .c3}
+::: {.card}
+[練到什麼]{.card-title}
+
+- 主動問房東，並且追問
+- 到現場找證據，不只聽房東說
+- 依發現的問題做決定
+:::
+
+::: {.card}
+[拿到什麼]{.card-title}
+
+- 一份報告：問到、漏問、確認到的事
+- 這次的真相與相關規定
+- 和成大周邊租金行情的比較
+:::
+
+::: {.card}
+[怎麼玩]{.card-title}
+
+- 沒有 API Key 也能完整玩規則版
+- 設定 Groq 後，房東與學長姐的對話更自然
+- 示範模式可以重現同一局
+:::
+:::
+
+::: {.punch style="margin-top:28px;font-size:1.05em"}
+未來可以延伸到簽約、入住、退租，把「住進去才知道的事」也做成情境
+:::
+
+[程式碼與下載執行方式（見 README）：<https://github.com/yunting10/evil-landlord-simulator>　Demo 影片：<https://youtu.be/nCigyhGEF_8>]{.src style="display:block;margin-top:18px;font-size:.7em"}
+
+## 參考資料 {data-chapter="21｜參考資料"}
+
+::: {.refs}
+**租金行情**
+
+- 內政部地政司，臺南市東區租金統計資訊（115 年上半年），`{python} rent_published` 發布：`{python} _moi["page_url"]`
+- 內政部不動產交易實價查詢服務網，不動產租賃實價登錄開放資料：`{python} RENT["sources"]["lvr_whole_unit"]["source_url"]`（經 Twinkle Hub 查詢，`{python} RENT["sources"]["lvr_whole_unit"]["retrieved_at"]`）
+
+**法規（LLM Wiki 的原始資料）**
+
+- 租賃住宅市場發展及管理條例：https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0060125
+- 民法（債編 租賃）：https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001
+- 住宅租賃定型化契約應記載及不得記載事項、住宅租賃契約書範本、三百億元中央擴大租金補貼相關規定（內政部公告）
+- 條文核對：法務部全國法規資料庫（經 Twinkle Hub `tw_statute_at_date`，2026-12-09）
+
+**本專案**
+
+- 程式碼：https://github.com/yunting10/evil-landlord-simulator
+- Demo 影片：https://youtu.be/nCigyhGEF_8
+
+**工具與服務**
+
+- Twinkle Hub：https://hub.twinkleai.tw（查詢 2026-12-10）
+- Groq：https://groq.com　模型 `{python} model_spec.split(":", 1)[1]`
+- Claude（claude.ai 對話）與 Claude Code，模型 Claude Opus 5.5（Anthropic）；Quarto、FastAPI
+- 插圖與貼紙：Google Gemini（Nano Banana 3）生成，提示詞見 `docs/img/illustrations/CREDITS.md`、`docs/img/stickers/CREDITS.md`
+:::
+
+<!-- ============================== 附錄：AI 操作畫面 ============================== -->
+
+## 附錄 A-1：插圖風格挑選，從漫畫改成扁平，和遊戲畫面一致 {data-chapter="附錄｜AI 操作畫面"}
+
+::: {.ai-ex}
+::: {.ai-shots}
+![](img/ai/gemini-01-角色設定圖-漫畫版.png){fig-alt="Gemini 截圖：角色設定圖的提示詞（幽默漫畫風）與生成結果"}
+
+![](img/ai/gemini-02-角色設定圖-改扁平版.png){fig-alt="Gemini 截圖：改用扁平插畫風格的提示詞與生成結果，就是簡報使用的角色設定圖"}
+:::
+
+::: {.ai-notes}
+- 第一版（左）：幽默漫畫風，三個角色並排的設定圖
+- 第二版（右）：同樣的角色，改成扁平插畫風
+- 採用第二版作為角色設定圖，之後每張插圖都附上它當參考（第 18 章）
+:::
+:::
+
+## 附錄 A-2：Gemini 生成紀錄（封面與插圖） {data-chapter="附錄｜AI 操作畫面"}
+
+::: {.ai-grid .g3}
+::: {}
+![](img/ai/gemini-03-封面.png){fig-alt="Gemini 截圖：封面插圖的提示詞與生成結果"}
+
+[封面：房東從二樓窗戶揮手]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/gemini-04-隔壁唱歌.png){fig-alt="Gemini 截圖：隔壁唱歌插圖的提示詞與生成結果"}
+
+[入住篇：隔壁唱歌，薄牆隔音差]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/gemini-05-一樓蟑螂.png){fig-alt="Gemini 截圖：一樓蟑螂插圖的提示詞與生成結果"}
+
+[入住篇：一樓的蟑螂]{.ai-cap}
+:::
+:::
+
+::: {.src}
+三張都附上角色設定圖當參考（附錄 A-1）；簡報只縮圖、切圖、轉檔，不修改畫面內容
+:::
+
+## 附錄 A-3：Gemini 生成紀錄（貼紙 18 張） {data-chapter="附錄｜AI 操作畫面"}
+
+::: {.ai-grid .g2}
+::: {}
+![](img/ai/gemini-06-貼紙表-建物地點.png){fig-alt="Gemini 截圖：建物與地點貼紙表的提示詞與 3×3 生成結果"}
+
+[貼紙表 1：公寓、大樓、透天、頂樓加蓋、房間、浴室、平交道、早餐店、機車格]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/gemini-07-貼紙表-風險費用.png){fig-alt="Gemini 截圖：風險與費用貼紙表的提示詞與 3×3 生成結果"}
+
+[貼紙表 2：修繕、合約、消防、電表、漏水、隔音、鄰居、押金、蟑螂]{.ai-cap}
+:::
+:::
+
+::: {.src}
+一次生成 3×3 共 9 張，風格比較一致；之後由 Claude Code 切成單張、去背。提示詞見 `docs/img/stickers/CREDITS.md`
+:::
+
+## 附錄 B-1：Claude 對話紀錄（介面與提示詞） {data-chapter="附錄｜AI 操作畫面"}
+
+::: {.ai-grid .g3}
+::: {}
+![](img/ai/chat-03-介面風格選擇.png){fig-alt="Claude 對話截圖：討論介面改成 HTML，比較通訊軟體風與租屋物件頁風"}
+
+[介面風格：通訊軟體風或租屋物件頁風，最後兩者合併]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/chat-06-插圖提示詞與風格.png){fig-alt="Claude 對話截圖：討論 Gemini 插圖提示詞，決定圖裡不放文字、先做角色設定圖，並比較三種風格"}
+
+[插圖提示詞：圖裡不放文字、先做角色設定圖]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/chat-07-貼紙表提示詞.png){fig-alt="Claude 對話截圖：討論貼紙表的提示詞與配色，並說明去背的做法"}
+
+[貼紙表提示詞：配色對齊簡報、白底再去背]{.ai-cap}
+:::
+:::
+
+## 附錄 B-2：Claude 對話與 Claude Code 紀錄（動機與串接） {data-chapter="附錄｜AI 操作畫面"}
+
+::: {.ai-grid .g2}
+::: {}
+![](img/ai/chat-08-動機整理與簡報規劃.png){fig-alt="Claude 對話截圖：我寫下自己的租屋經歷，請 Claude 協助整理成簡報動機，並規劃簡報內容"}
+
+[動機：我寫下自己的租屋經歷，請 Claude 協助整理成簡報文字]{.ai-cap}
+:::
+
+::: {}
+![](img/ai/cc-01-Groq串接與進度.png){fig-alt="Claude Code 截圖：說明串接 Groq 的測試步驟，並列出各里程碑的進度"}
+
+[Claude Code：串接 Groq 的測試步驟與當時進度]{.ai-cap}
+:::
+:::

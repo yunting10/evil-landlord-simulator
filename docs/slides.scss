@@ -1,0 +1,525 @@
+/*-- scss:defaults --*/
+// 不使用任何網路字型；只用系統字型（Windows 有 Noto Sans TC／微軟正黑體）
+$font-family-sans-serif: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+$presentation-font-size-root: 24px;
+$presentation-heading-font: $font-family-sans-serif;
+$presentation-heading-color: #2C2C2A;
+$presentation-heading-font-weight: 700;
+$presentation-h2-font-size: 1.45em;
+$body-bg: #FAF8F5;
+$body-color: #2C2C2A;
+$link-color: #3F7D5B;
+
+/*-- scss:rules --*/
+// 配色：紅紙風用簡報自己的米黃與紅；綠、紫、琥珀與遊戲 static/style.css 一致
+:root {
+  --paper: #FBF3E4;
+  --bg: #FAF8F5;
+  --ink: #2C2C2A;
+  --ink-2: #5F5E5A;
+  --line: #D3D1C7;
+  --red: #C8331F;
+  --red-ink: #8E2414;
+  --green: #3F7D5B;        // 遊戲 --primary
+  --green-bg: #E6F0EA;     // 遊戲 --primary-soft
+  --amber: #C98A1B;        // 遊戲 --warn
+  --amber-bg: #FDF3E1;     // 遊戲 --warn-soft
+  --amber-ink: #633806;
+  --purple: #7B68B5;       // 遊戲 --senior
+  --purple-bg: #EFEBF8;    // 遊戲 --senior-soft
+  --purple-ink: #3C3489;
+}
+
+.reveal { color: var(--ink); }
+.reveal .slides section { text-align: left; }
+.reveal h2 { margin-bottom: .5em; line-height: 1.3; }
+.reveal p, .reveal li { line-height: 1.55; }
+.reveal .muted { color: var(--ink-2); }
+.reveal .small { font-size: .8em; }
+
+/* ---------- 紅紙風 ---------- */
+.reveal .slides section.paper { height: 100%; }
+.reveal .slide-background.paper-bg,
+.reveal .slide-background.paper-bg .slide-background-content { background: var(--paper); }
+.reveal section.paper h2 { color: var(--red-ink); }
+
+// 直式「吉屋出租」紅紙
+.redslip {
+  writing-mode: vertical-rl;
+  background: var(--red);
+  color: #fff;
+  font-weight: 900;
+  letter-spacing: .35em;
+  padding: .9em .45em;
+  border-radius: 4px;
+  box-shadow: 2px 3px 0 rgba(142, 36, 20, .25);
+  transform: rotate(-2deg);
+  display: inline-block;
+}
+.redslip.big { font-size: 1.9em; }
+
+.tag {
+  display: inline-block;
+  background: var(--red);
+  color: #fff;
+  font-size: .72em;
+  font-weight: 700;
+  padding: .12em .6em;
+  border-radius: 4px;
+  margin-right: .4em;
+  vertical-align: .1em;
+}
+.note-landlord {
+  border: 2px dashed var(--red);
+  border-radius: 10px;
+  padding: .5em .9em;
+  color: var(--red-ink);
+  background: rgba(255, 255, 255, .55);
+}
+.note-landlord::before { content: "房東附註｜"; font-weight: 700; }
+
+/* 封面 A：左紅紙＋標題，右插圖 60% */
+.cover-a { display: flex; gap: 28px; align-items: center; height: 640px; }
+.cover-a .left { flex: 0 0 43%; display: flex; gap: 22px; align-items: flex-start; }
+.cover-a .titles h1 { color: var(--red-ink); font-size: 2.3em; line-height: 1.2; margin: 0 0 .35em; }
+.cover-a .titles .sub { font-size: 1.05em; color: var(--ink); margin-bottom: 1.2em; }
+.cover-a .right { flex: 1; }
+.cover-a .right img { width: 100%; margin: 0; }
+
+/* 封面 B：插圖滿版，標題在半透明米白卡片 */
+.reveal .slides section.cover-b { padding: 0; }
+.cover-b-card {
+  position: absolute;
+  left: 36px; top: 28px;
+  width: 560px;
+  background: rgba(251, 243, 228, .9);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 24px;
+  display: flex; gap: 20px;
+}
+.cover-b-card h1 { color: var(--red-ink); font-size: 1.8em; line-height: 1.2; margin: 0 0 .3em; }
+.cover-b-card .sub { font-size: .95em; margin-bottom: .8em; }
+
+.author { font-size: .85em; color: var(--ink-2); }
+.howto {
+  margin-top: .8em;
+  font-size: .72em;
+  color: var(--ink-2);
+  border-top: 1px dashed var(--line);
+  padding-top: .5em;
+}
+.howto kbd {
+  font-family: inherit;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 .35em;
+  background: #fff;
+  color: var(--ink);
+}
+
+/* 章節頁 */
+.chapter-page { display: flex; gap: 48px; align-items: center; height: 600px; padding-left: 60px; }
+.chapter-page .no { font-size: 4.2em; font-weight: 900; color: var(--red); line-height: 1; }
+.chapter-page h2 { font-size: 2.2em !important; color: var(--red-ink); margin: .1em 0 .3em; }
+.chapter-page .lead { font-size: 1.05em; color: var(--ink-2); white-space: nowrap; }
+
+/* ---------- 插圖 ---------- */
+.illus {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  display: block;
+  margin: 0 !important;
+  max-width: 100% !important;
+}
+.illus-wrap { position: relative; }
+.illus-wrap .bubble {
+  position: absolute;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: .2em .6em;
+  font-size: .8em;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.illus-wrap .bubble small { display: block; font-weight: 400; font-size: .75em; color: var(--ink-2); }
+.illus-wrap .bubble::after {      // 對話框尾巴（預設朝下）
+  content: "";
+  position: absolute;
+  left: var(--tail-x, 30%);
+  bottom: -11px;
+  border: 9px solid transparent;
+  border-top-color: var(--ink);
+  border-bottom: 0;
+}
+.illus-wrap .bubble.no-tail::after { display: none; }
+.illus-wrap .sfx {
+  position: absolute;
+  color: var(--red-ink);
+  font-weight: 900;
+  font-size: 1.15em;
+  text-shadow: 0 0 4px #fff, 0 0 8px #fff;
+  transform: rotate(-6deg);
+  white-space: nowrap;
+}
+.illus-wrap .sfx small { font-size: .55em; font-weight: 700; }
+.illus-wrap .caption-tag {
+  position: absolute;
+  font-size: .62em;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(44, 44, 42, .72);
+  border-radius: 6px;
+  padding: .1em .5em;
+  white-space: nowrap;
+}
+
+.split-illus { display: flex; gap: 30px; align-items: flex-start; }
+.split-illus .pic { flex: 0 0 55%; }
+.split-illus .text { flex: 1; font-size: .92em; }
+.split-illus .text ul { margin: 0; padding-left: 1.1em; }
+.split-illus .text li { margin-bottom: .45em; }
+
+/* ---------- 物件卡風 ---------- */
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 22px;
+}
+.card h3 { font-size: 1em; margin: 0 0 .4em; color: var(--ink); }
+.cards { display: grid; gap: 18px; }
+.cards.c2 { grid-template-columns: 1fr 1fr; }
+.cards.c3 { grid-template-columns: 1fr 1fr 1fr; }
+.card ul { margin: 0; padding-left: 1.1em; }
+.card li { font-size: .85em; margin-bottom: .25em; }
+.card p { font-size: .85em; margin: .2em 0; }
+
+.card.green { border-color: var(--green); background: var(--green-bg); }
+.card.amber { border-color: var(--amber); background: var(--amber-bg); color: var(--amber-ink); }
+.card.purple { border-color: var(--purple); background: var(--purple-bg); color: var(--purple-ink); }
+
+.big-num { font-size: 2em; font-weight: 800; color: var(--green); line-height: 1.1; }
+.big-num .unit { font-size: .45em; font-weight: 600; color: var(--ink-2); margin-left: .15em; }
+.src { font-size: .62em; color: var(--ink-2); margin-top: .8em; }
+
+/* 流程進度條（6 段，由 slides-footer.html 的 JS 依 data-step 產生） */
+.flowbar { display: flex; gap: 6px; margin: -6px 0 18px; }
+.flowbar span {
+  flex: 1;
+  text-align: center;
+  font-size: .6em;
+  padding: .3em 0;
+  border-radius: 6px;
+  background: #EEEBE5;
+  color: var(--ink-2);
+}
+.flowbar span.done { background: var(--green-bg); color: var(--green); }
+.flowbar span.now { background: var(--green); color: #fff; font-weight: 700; }
+
+/* ---------- 頁尾：左章節、右頁碼 ---------- */
+#deck-footer {
+  position: fixed;
+  left: 60px; bottom: 12px;
+  font-size: 14px;
+  color: #5F5E5A;
+  z-index: 30;
+}
+.reveal .slide-number {
+  background: transparent !important;
+  color: #5F5E5A !important;
+  font-size: 14px !important;
+  right: 24px !important;
+  bottom: 12px !important;
+}
+.reveal table { font-size: .75em; }
+.reveal table th { background: var(--bg); }
+
+// 卡片標題（不用 ### 標題，因為 reveal.js 會把它變成垂直子頁）
+.card .card-title { display: block; font-weight: 700; font-size: 1em; margin-bottom: .4em; }
+
+// 動機：看屋篇條列（兩欄）
+.motive-list ul { margin: 0; padding-left: 1.1em; font-size: .95em; }
+.motive-list li { break-inside: avoid; margin-bottom: .6em; }
+
+// 作者自己的結論句（紅框，不是房東附註）
+.punch { border: 2px solid var(--red); border-radius: 10px; padding: .5em .9em; color: var(--red-ink); font-size: 1.25em; font-weight: 700; background: rgba(255,255,255,.55); }
+
+// 動機：問題卡片（依主題分組）
+.issue-grid { display: grid; gap: 18px; }
+.issue-grid.c3 { grid-template-columns: repeat(3, 1fr); }
+.issue {
+  background: rgba(255, 255, 255, .7);
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--red);
+  border-radius: 10px;
+  padding: 14px 18px;
+  font-size: .85em;
+}
+.issue.wide { grid-column: span 2; }
+.issue .tag { margin-bottom: .5em; }
+.issue p { margin: .2em 0; }
+.issue ul { margin: .2em 0 0; padding-left: 1.1em; }
+.issue li { margin-bottom: .4em; }
+
+// 動機：插圖＋一段經驗（文字只寫和這張圖有關的事）
+.illus-quote { display: flex; gap: 34px; align-items: center; margin-top: 14px; }
+.illus-quote .pic { flex: 0 0 62%; }
+.illus-quote .quote { flex: 1; font-size: 1.05em; line-height: 1.6; }
+.illus-quote .quote p { margin: 0 0 .7em; }
+
+// 目標五件事
+.step { display: inline-block; background: #fff; border: 1px solid var(--green); color: var(--green); border-radius: 999px; padding: .1em .7em; font-weight: 700; font-size: .9em; }
+/* 表格：不用一格一格的框線，改成淡色表頭＋斑馬紋，第一欄加粗 */
+.reveal table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.reveal table th, .reveal table td { border: none !important; padding: .45em .7em; vertical-align: top; line-height: 1.55; }
+.reveal table thead th { background: var(--green-bg); color: var(--green); font-weight: 800; }
+.reveal table thead th:first-child { border-radius: 8px 0 0 8px; }
+.reveal table thead th:last-child { border-radius: 0 8px 8px 0; }
+.reveal table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .75); }
+.reveal table tbody td:first-child { font-weight: 700; color: var(--ink); }
+
+/* ---------- 流程總覽（五步） ---------- */
+.flow5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 26px; margin-top: 6px; }
+.fstep {
+  position: relative;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.fstep:not(:last-child)::after {           // 步驟之間的箭頭
+  content: "";
+  position: absolute; right: -21px; top: 50%;
+  border: 9px solid transparent; border-left: 12px solid var(--green);
+  transform: translateY(-50%);
+}
+.fnum {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--green); color: #fff; font-weight: 800; font-size: .75em;
+  margin-right: 8px;
+}
+.ftitle { font-weight: 800; font-size: .85em; vertical-align: middle; }
+.fstep > p { margin: 0; }
+.fdesc { font-size: .62em; color: var(--ink-2); line-height: 1.5; display: block; flex: 1; }
+.fbadge {
+  align-self: flex-start;
+  font-size: .58em; font-weight: 700;
+  background: var(--green-bg); color: var(--green);
+  border-radius: 999px; padding: .1em .7em;
+}
+.fbadge.warn { background: var(--amber-bg); color: var(--amber-ink); }
+
+// 縮影：模仿遊戲介面的小畫面
+.fthumb {
+  height: 128px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 8px;
+  overflow: hidden;
+  position: relative;
+  font-size: .5em;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.fthumb p { margin: 0; }
+.mini-photo { display: block; height: 42px; border-radius: 6px; background: linear-gradient(135deg, #E9E1D3, #D8CDBA); }
+.mini-line { display: block; font-weight: 700; color: var(--ink); }
+.mini-line.muted { font-weight: 400; color: var(--ink-2); }
+.mini-bubble { display: inline-block; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .15em .6em; }
+.mini-bubble.me { background: var(--green); color: #fff; border-color: var(--green); align-self: flex-end; }
+.t-listing p:has(.mini-bubble.me) { text-align: right; }
+.mini-chip { display: block; background: #fff; border: 1px solid var(--green); color: var(--green); border-radius: 8px; padding: .3em .5em; font-weight: 700; }
+.t-scene { padding: 0; }
+.t-scene img { width: 100%; height: 100%; object-fit: cover; margin: 0 !important; max-height: none !important; }
+.t-scene p:has(img) { height: 100%; }
+.mini-timer { position: absolute; right: 6px; top: 6px; background: rgba(44,44,42,.8); color: #fff; border-radius: 6px; padding: .1em .5em; font-weight: 700; }
+.mini-btn { display: block; text-align: center; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: .3em; font-weight: 700; }
+.mini-btn.primary { background: var(--green); color: #fff; border-color: var(--green); }
+.mini-score { display: block; font-size: 1.5em; font-weight: 800; color: var(--green); }
+
+.floop {
+  margin: 14px 0 0;
+  border: 2px dashed var(--green);
+  border-top: none;
+  border-radius: 0 0 16px 16px;
+  padding: 6px 16px 8px;
+  font-size: .62em;
+  color: var(--green);
+  text-align: center;
+  width: 78%;
+}
+.flane {
+  margin-top: 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 14px;
+  font-size: .62em;
+  color: var(--ink);
+  width: 78%;
+}
+.lane-tag { background: var(--green); color: #fff; border-radius: 6px; padding: .1em .6em; margin-right: .7em; font-weight: 700; }
+
+/* ---------- 方法頁：是什麼／為什麼／怎麼用／例子 ---------- */
+.method { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mcell { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; font-size: .82em; }
+.mcell p { margin: .2em 0; }
+.mcell ul { margin: .2em 0 0; padding-left: 1.1em; }
+.mcell li { margin-bottom: .25em; }
+.mlabel { display: inline-block; background: var(--green-bg); color: var(--green); font-weight: 800; font-size: .85em; border-radius: 6px; padding: .05em .6em; margin-bottom: .3em; }
+
+/* ---------- 系統架構 ---------- */
+.arch { width: 76%; display: inline-block; vertical-align: top; }
+.arch-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.arch-row.four { grid-template-columns: repeat(4, 1fr); }
+.arch-row.two { grid-template-columns: 1fr 1fr; }
+.abox { border-radius: 10px; padding: 6px 12px; font-size: .6em; border: 1px solid var(--line); background: #fff; }
+.abox p { margin: 0; }
+.alabel { display: block; font-weight: 800; font-size: 1.15em; }
+.abox.browser { border-color: var(--green); }
+.abox.server { border-color: var(--ink-2); background: #F1EEE8; }
+.abox.logic { background: #F1EEE8; }
+.abox.model { border-color: var(--green); background: var(--green-bg); }
+.abox.data { border-color: var(--amber); background: var(--amber-bg); }
+.aarrow { display: block; text-align: center; font-size: .55em; color: var(--ink-2); margin: 3px 0; }
+.arch-side { width: 21%; display: inline-block; vertical-align: top; margin-left: 2%; font-size: .62em; }
+.arch-side p { margin: .3em 0 .9em; }
+
+/* ---------- MCP 流程 ---------- */
+.mcp-flow { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.mnode { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .3em .7em; font-weight: 700; font-size: .7em; white-space: nowrap; }
+.mnode.green { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+.mlink { font-size: .55em; color: var(--ink-2); white-space: nowrap; }
+.mlink::before { content: "─ "; } .mlink::after { content: " →"; }
+
+/* ---------- 開發流程 ---------- */
+.dev-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.dstep { position: relative; display: block; background: #fff; border: 1px solid var(--green); border-radius: 12px; padding: 10px; font-size: .68em; font-weight: 800; text-align: center; min-height: 92px; }
+.dstep small { display: block; font-weight: 400; color: var(--ink-2); font-size: .85em; margin-top: 4px; }
+.dev-steps p { margin: 0; display: contents; }
+.dstep:not(:last-child)::after { content: "→"; position: absolute; right: -16px; top: 40%; color: var(--green); font-weight: 800; }
+
+.big-note { display: block; margin-top: .8em; font-size: .85em; font-weight: 700; color: var(--green); }
+.card table { font-size: .9em; width: 100%; }
+
+/* ---------- 版本時間軸 ---------- */
+.timeline { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; border-top: 3px solid var(--line); padding-top: 14px; }
+.tl { position: relative; padding: 0 10px; font-size: .62em; color: var(--ink-2); }
+.tl p { margin: .2em 0; }
+.tl::before { content: ""; position: absolute; left: 10px; top: -23px; width: 14px; height: 14px; border-radius: 50%; background: var(--line); }
+.tl.now::before { background: var(--green); }
+.tl-v { display: block; font-weight: 800; font-size: 1.5em; color: var(--ink); }
+.tl.now .tl-v { color: var(--green); }
+
+/* ---------- 截圖＋編號註解 ---------- */
+.shot-wrap { display: flex; gap: 26px; align-items: flex-start; }
+.shot { position: relative; flex: 0 0 64%; }
+.shot img { width: 100%; border: 1px solid var(--line); border-radius: 8px; margin: 0 !important; max-height: none !important; }
+.shot .pin {
+  position: absolute;
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--red); color: #fff; font-weight: 800; font-size: .7em;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 3px #fff;
+}
+.shot-notes { flex: 1; font-size: .72em; }
+.shot-notes ol { padding-left: 1.3em; margin: 0; }
+.shot-notes li { margin-bottom: .6em; }
+.shot-notes li::marker { color: var(--red); font-weight: 800; }
+
+.refs { font-size: .62em; columns: 1; }
+.refs ul { margin: .2em 0 .7em; padding-left: 1.2em; }
+.refs li { margin-bottom: .2em; word-break: break-all; }
+.refs p { margin: .4em 0 .1em; }
+
+/* 字距：中文字之間稍微拉開，比較好讀 */
+.reveal .slides { letter-spacing: .04em; }
+.reveal .slides h2 { letter-spacing: .03em; }
+.reveal code { letter-spacing: 0; }
+
+/* 決定評語：一張卡片一種決定 */
+.drow { display: flex; gap: 12px; align-items: baseline; margin: .55em 0; font-size: .85em; }
+.drow p { margin: 0; display: contents; }
+.dchip { flex: 0 0 9.6em; white-space: nowrap; text-align: center; font-weight: 700; font-size: .9em; border-radius: 999px; padding: .1em .5em; background: #EEEBE5; color: var(--ink-2); }
+.dchip.good { background: var(--green-bg); color: var(--green); }
+.dchip.warn { background: var(--amber-bg); color: var(--amber-ink); }
+
+/* ---------- 第 7 章走查：裁切截圖＋編號 ---------- */
+.walk { display: grid; grid-template-columns: auto 1fr; gap: 26px; align-items: start; }
+.wrow { display: flex; gap: 14px; align-items: flex-start; }
+.wshot { position: relative; width: fit-content; }
+.wshot img { display: block; width: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 8px;
+             margin: 0 !important; max-height: none !important; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); }
+.wshot.fit img { height: 540px; }
+.wshot .pin {
+  position: absolute; transform: translate(-50%, -50%);
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--red); color: #fff; font-weight: 800; font-size: .62em; letter-spacing: 0;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 3px #fff;
+}
+.wcap { display: block; font-size: .58em; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
+.wnotes { font-size: .66em; line-height: 1.6; }
+.wnotes ol, .wnotes ul { padding-left: 1.3em; margin: .3em 0 .6em; }
+.wnotes li { margin-bottom: .45em; }
+.wnotes ol li::marker { color: var(--red); font-weight: 800; }
+.wnotes .wshot { margin-bottom: 10px; }
+.wnotes .big-note { font-size: 1.05em; }
+.wnotes .wcap { font-size: .9em; }
+
+/* ---------- 貼紙（Gemini 生成，docs/make_stickers.py 切圖） ---------- */
+.reveal img.stk { margin: 0 !important; max-height: none !important; filter: drop-shadow(0 2px 3px rgba(74, 59, 44, .18)); }
+.stk-row { display: flex; gap: 22px; justify-content: flex-end; align-items: flex-end; margin-top: 18px; }
+.stk-row.left { justify-content: flex-start; margin: 1.1em 0 .3em; }
+.stk-row img.stk { height: 92px; width: auto; }
+.stk-row img.stk:nth-child(odd) { transform: rotate(-4deg); }
+.stk-row img.stk:nth-child(even) { transform: rotate(3deg); }
+.issue, .card { position: relative; }
+.stk-corner { position: absolute; right: -10px; top: -22px; display: flex; gap: 2px; z-index: 2; }
+.stk-corner img.stk { height: 62px; width: auto; transform: rotate(6deg); }
+.stk-corner p { margin: 0; display: contents; }
+.stk-row p { margin: 0; display: contents; }
+.reveal table img.ticon { height: 1.7em; width: auto; vertical-align: middle; margin: 0 .45em 0 0 !important; }
+
+.issue-grid.roomy .issue { padding-bottom: 100px; }
+.stk-in { position: absolute; right: 14px; bottom: 12px; display: flex; gap: 6px; align-items: flex-end; }
+.stk-in p { margin: 0; display: contents; }
+.stk-in img.stk { height: 84px; width: auto; }
+.stk-in img.stk:nth-child(even) { transform: rotate(4deg); }
+.stk-in img.stk:nth-child(odd) { transform: rotate(-3deg); }
+
+/* AI 使用紀錄：左邊截圖、右邊說明；附錄縮圖格 */
+.ai-ex { display: flex; gap: 24px; align-items: flex-start; }
+.ai-shots { flex: 0 0 64%; display: flex; gap: 12px; align-items: flex-start; }
+.ai-shots figure, .ai-shots p { margin: 0; flex: 1; text-align: center; }
+.ai-shots img { width: auto; max-width: 100%; max-height: 500px !important; border: 1px solid var(--line); border-radius: 8px; margin: 0 !important; }
+.ai-cap { display: block; font-size: .55em; color: var(--ink-2); margin-top: .3em; }
+.ai-notes { flex: 1; font-size: .78em; padding-top: .4em; }
+.ai-notes ul { margin: 0 0 .6em; padding-left: 1.1em; }
+.ai-notes li { margin-bottom: .35em; }
+.ai-label { display: inline-block; background: var(--green-bg); color: var(--green); font-weight: 800; border-radius: 6px; padding: .05em .6em; margin-bottom: .3em; }
+.todo-box { border: 2px dashed var(--amber); background: var(--amber-bg); color: var(--amber-ink); border-radius: 10px; padding: .5em .8em; font-size: .95em; }
+.todo-box p { margin: .2em 0; }
+.ai-grid { display: grid; gap: 16px; align-items: start; }
+.ai-grid.g2 { grid-template-columns: 1fr 1fr; }
+.ai-grid.g3 { grid-template-columns: 1fr 1fr 1fr; }
+.ai-grid > div { text-align: center; }
+.ai-grid p { margin: 0; }
+.ai-grid img { width: auto; max-width: 100%; max-height: 470px !important; border: 1px solid var(--line); border-radius: 8px; margin: 0 !important; }
+.cover-links { margin-top: .8em; font-size: .72em; border-top: 1px dashed var(--line); padding-top: .5em; }
+.cover-links p { margin: .15em 0; }
+.ai-shots.stack { flex-direction: column; }
+.ai-shots.stack img { max-height: 330px !important; }
+
+/* 影片簡報：進入該頁後依 --d 的延遲自動依序出現（不需要按鍵） */
+@keyframes auto-fade-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes auto-zoom { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+.reveal .auto-in, .reveal .auto-pop { opacity: 0; }
+.reveal section.present .auto-in { animation: auto-fade-up .6s ease-out var(--d, 0s) both; }
+.reveal section.present .auto-pop { animation: auto-zoom .45s cubic-bezier(.3, 1.5, .6, 1) var(--d, 0s) both; }

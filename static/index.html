@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>惡房東模擬器</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- 封面：新的一輪（還沒開始問、還沒看過任何一間）時顯示，按「開始」進入遊戲 -->
+  <section class="cover" id="cover" hidden aria-labelledby="cover-title">
+    <div class="cover-card">
+      <svg class="cover-art" viewBox="0 0 240 150" aria-hidden="true">
+        <rect x="0" y="118" width="240" height="32" rx="6" fill="#E6F0EA"/>
+        <path d="M40 70 L110 24 L180 70 Z" fill="#3F7D5B"/>
+        <rect x="52" y="68" width="116" height="62" fill="#FFFDF8" stroke="#C9C1B3" stroke-width="2"/>
+        <rect x="64" y="80" width="26" height="22" fill="#CFE3EE" stroke="#9AA9B1" stroke-width="2"/>
+        <rect x="130" y="80" width="26" height="22" fill="#CFE3EE" stroke="#9AA9B1" stroke-width="2"/>
+        <rect x="98" y="96" width="24" height="34" fill="#B9946C"/>
+        <path d="M200 74 l18 18" stroke="#8C6A2E" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="188" cy="62" r="20" fill="#EAF4F8" fill-opacity=".85" stroke="#C98A1B" stroke-width="6"/>
+        <path d="M178 56 q6 -8 14 -6" stroke="#FFFFFF" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <path d="M24 118 q6 -20 18 -20 q12 0 18 20" fill="#9CC3A8"/>
+      </svg>
+      <p class="cover-kicker">惡房東模擬器</p>
+      <h1 class="cover-title" id="cover-title">第一次在成大附近租房？<br>先來模擬一次</h1>
+      <p class="cover-sub">私訊房東 → 挑時段到現場看屋 → 決定租不租 → 看你漏了什麼</p>
+      <button type="button" class="cover-start" id="cover-start">開始</button>
+      <p class="cover-note">物件與房東皆為模擬情境，租金行情與法規整理自政府公開資料。</p>
+    </div>
+  </section>
+
+  <header class="topbar">
+    <div class="brand"><span data-icon="house"></span>惡房東模擬器</div>
+    <div class="topbar-house" id="topbar-house"></div>
+    <a class="topbar-link" id="report-link" href="#report">看屋報告</a>
+    <a class="topbar-link" id="report-back" href="#" hidden>← 回到看屋</a>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="切換區塊">
+    <button type="button" class="tab active" data-pane="pane-landlord">房東</button>
+    <button type="button" class="tab" data-pane="pane-senior">學長姐</button>
+    <button type="button" class="tab" data-pane="pane-listing" id="tab-listing">物件</button>
+  </nav>
+
+  <main class="layout" id="layout">
+    <!-- 現場看屋（佔整個畫面）：場景在左，右邊用分頁切換房東／學長姐／筆記 -->
+    <section class="pane-scene" id="pane-scene" aria-label="現場看屋">
+    <div class="view-bar" id="view-bar" hidden>
+      <div class="view-bar-row">
+        <span id="view-slot"></span>
+        <span class="view-time" id="view-time"></span>
+        <button type="button" class="btn primary" id="end-viewing" hidden>看完了</button>
+      </div>
+      <div class="timebar" role="progressbar" aria-label="看屋剩餘時間" id="timebar"><span id="timebar-fill"></span></div>
+    </div>
+    <!-- 看屋場景（切換分頁不花時間） -->
+    <section class="scene" id="scene" hidden>
+      <div class="scene-head">
+        <div class="scene-tabs" id="scene-tabs" role="tablist" aria-label="看屋場景"></div>
+        <div class="scene-tools" id="scene-tools"></div>
+      </div>
+      <div class="scene-frame" id="scene-frame">
+        <img id="scene-img" alt="">
+        <div class="overlays" id="overlays" aria-hidden="true"></div>
+        <div class="tod" id="tod" aria-hidden="true">
+          <div class="tod-window" id="tod-window"></div>
+          <div class="tod-tint"></div>
+          <div class="tod-glow"></div>
+        </div>
+        <div class="hotspots" id="hotspots"></div>
+        <div class="sounds" id="sounds"></div>
+        <div class="scene-empty" id="scene-empty" hidden>
+          <span>還沒下樓看。</span>
+          <span class="scene-empty-action" id="downstairs"></span>
+        </div>
+      </div>
+      <div class="scene-hint" id="scene-hint">把滑鼠移到畫面上，找找可以仔細看的地方。</div>
+      <div class="scene-touch" id="scene-touch" aria-label="這裡可以看"></div>
+    </section>    </section>
+    <nav class="side-tabs" id="side-tabs" aria-label="看屋時的側欄">
+      <button type="button" class="side-tab active" data-side="pane-landlord">房東</button>
+      <button type="button" class="side-tab" data-side="pane-senior">學長姐</button>
+      <button type="button" class="side-tab" data-side="pane-listing">筆記</button>
+    </nav>
+
+    <!-- 左欄：看屋中顯示筆記；物件卡只顯示公開資訊 -->
+    <aside class="pane pane-listing" id="pane-listing">
+      <section class="view-panel" id="view-panel" hidden>
+        <h2 class="panel-title">我的筆記</h2>
+        <ol class="notebook" data-notebook></ol>
+      </section>
+      <article class="listing" id="listing">
+        <div class="listing-photo">
+          <svg viewBox="0 0 240 140" role="img" aria-label="房屋示意圖">
+            <rect width="240" height="140" fill="#E8EFE9"/>
+            <rect x="0" y="112" width="240" height="28" fill="#D5DED6"/>
+            <rect x="58" y="34" width="124" height="78" fill="#F4EFE6" stroke="#9AA69C" stroke-width="2"/>
+            <polygon points="50,38 120,8 190,38" fill="#7A8F7E"/>
+            <rect x="74" y="50" width="26" height="22" fill="#CFE0EC" stroke="#9AA69C"/>
+            <rect x="140" y="50" width="26" height="22" fill="#CFE0EC" stroke="#9AA69C"/>
+            <rect x="74" y="80" width="26" height="22" fill="#CFE0EC" stroke="#9AA69C"/>
+            <rect x="110" y="80" width="22" height="32" fill="#B9A387" stroke="#8C7A63"/>
+            <rect x="140" y="80" width="26" height="22" fill="#CFE0EC" stroke="#9AA69C"/>
+          </svg>
+          <span class="badge" id="listing-no"></span>
+          <span class="photo-note">示意圖</span>
+        </div>
+        <h1 class="listing-title" id="listing-title"></h1>
+        <p class="listing-area" id="listing-area"></p>
+        <p class="listing-rent"><strong id="listing-rent"></strong> 元／月</p>
+        <dl class="listing-facts">
+          <dt>押金</dt><dd id="listing-deposit"></dd>
+          <dt>類型</dt><dd id="listing-kind"></dd>
+          <dt>坪數</dt><dd id="listing-size"></dd>
+          <dt>樓層</dt><dd id="listing-floor"></dd>
+          <dt>建物</dt><dd id="listing-type"></dd>
+          <dt>設備</dt><dd id="listing-equipment"></dd>
+          <dt>租金含</dt><dd id="listing-includes"></dd>
+          <dt>另計</dt><dd id="listing-extras"></dd>
+        </dl>
+        <ul class="tags" id="listing-tags"></ul>
+        <button type="button" class="btn share-btn" id="share-listing" title="把物件卡傳給學長姐看（只有公開資訊）"><span data-icon="share"></span>分享給學長姐</button>
+        <p class="listing-note">物件與房東皆為模擬情境，不是真實出租物件。</p>
+      </article>
+    </aside>
+
+    <!-- 房東對話 -->
+    <section class="pane pane-landlord active" id="pane-landlord">
+      <div class="prev-card" id="prev-card" hidden></div>
+      <div class="chat-head">
+        <span class="avatar" data-icon="house"></span>
+        <div>
+          <div class="chat-name">房東</div>
+          <div class="chat-sub" id="chat-sub"></div>
+        </div>
+      </div>
+      <div class="chat" id="chat" aria-live="polite"></div>
+
+      <!-- 選看屋時段 -->
+      <div class="slots" id="slots" hidden>
+        <div class="slots-title">房東提供的看屋時段（時段和天氣會影響你看得到什麼）：</div>
+        <div class="slot-cards" id="slot-cards"></div>
+      </div>
+
+      <!-- 看完屋：決定 -->
+      <div class="decide" id="decide" hidden>
+        <div class="decide-title">看完了！要租這間嗎？</div>
+        <div class="decide-sub">可以先繼續傳訊息問房東（不花時間）；輸入框有字的話，會當作你的決定理由。</div>
+        <div class="decide-buttons">
+          <button type="button" class="btn primary" id="accept">我要租</button>
+          <button type="button" class="btn" id="decline-decide">婉拒，看下一間</button>
+        </div>
+      </div>
+
+      <div class="ended" id="ended" hidden>
+        這間結算了。<a href="#report">看報告 →</a>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" maxlength="300" placeholder="對房東說…"></textarea>
+        <button type="submit" class="btn primary" id="send">送出</button>
+      </form>
+      <div class="actions">
+        <button type="button" class="btn primary" id="schedule" hidden>約看屋</button>
+        <button type="button" class="btn" id="decline" title="輸入框有字就當作你的婉拒理由">婉拒，看下一間</button>
+        <button type="button" class="btn ghost" id="restart">重新開始</button>
+      </div>
+      <details class="help">
+        <summary>玩法說明</summary>
+        <p>先傳訊息問房東（不花時間，也可以跳過），按「約看屋」選一個時段。時段和天氣會影響你在現場看得到、聽得到什麼。</p>
+        <p>現場看屋只有 20 分鐘、只能看一次：跟房東講一句話花 0.5 分鐘，每個觀察動作花 1～3 分鐘。把滑鼠移到場景上可以找到能仔細看的地方（手機在場景下方有按鈕），切換房間／浴室／公共區不花時間。看到的東西會記在「我的筆記」。看屋中途也可能突然聽到聲音，聲音會在房間場景上用聲音氣泡標出來。</p>
+        <p>看完後決定「我要租」或「婉拒」，再點右上角「看屋報告」看你問到、確認到哪些事。想私下請教就傳訊息給學長姐，房東看不到，也不花時間；也可以用物件卡的「分享給學長姐」或學長姐面板上的快速提問按鈕。</p>
+      </details>
+    </section>
+
+    <!-- 學長姐私訊 -->
+    <aside class="pane pane-senior" id="pane-senior">
+      <div class="chat-head senior-head">
+        <span class="avatar" data-icon="person"></span>
+        <div>
+          <div class="chat-name">學長姐</div>
+          <div class="chat-sub">私訊・房東看不到・不花看屋時間</div>
+        </div>
+        <button type="button" class="collapse" id="collapse" aria-expanded="true" title="收合／展開">⟩</button>
+      </div>
+      <div class="senior-body">
+        <div class="chat senior-chat" id="senior-chat"></div>
+        <div class="senior-quick" id="senior-quick" aria-label="快速提問（點了直接送出）"></div>
+        <form class="composer" id="senior-composer">
+          <textarea id="senior-input" rows="1" maxlength="300" placeholder="私下問學長姐…"></textarea>
+          <button type="submit" class="btn senior" id="senior-send" title="輸入框空白直接傳＝請學長姐依目前對話給提醒">傳給學長姐</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 看屋報告（頁內切換，不另開頁面） -->
+  <main class="report-main" id="report-view" hidden>
+    <a class="report-back" href="#" data-back>← 回到看屋</a>
+    <h1 class="report-title">看屋報告 <span id="report-summary"></span></h1>
+    <p class="report-empty" id="report-empty" hidden>這一輪還沒有結算的房屋。看完一間後決定「我要租」或「婉拒」，報告就會出現在這裡。</p>
+    <section class="feedback" id="feedback" hidden>
+      <h2>這一輪的整體回饋</h2>
+      <ul id="feedback-list"></ul>
+    </section>
+    <div id="report-houses"></div>
+  </main>
+
+  <div class="demo-badge" id="demo-badge" hidden>示範情境</div>
+
+  <footer class="statusbar">
+    <span id="mode"></span>
+    <span id="status" role="status"></span>
+  </footer>
+
+  <script src="/static/report.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
